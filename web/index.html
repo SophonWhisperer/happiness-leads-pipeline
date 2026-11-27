@@ -213,17 +213,21 @@ async function load(){
     ['Ad spend',rupee(m.spend)],['Per lead',rupee(m.cost_per_lead)],['Per purple lead',rupee(m.cost_per_purple),1],['Per registration',rupee(m.cost_per_registration)]
   ].map(([k,v,key])=>`<div class="metric ${key?'key':''}"><b>${v}</b><span>${k}</span></div>`).join('');
   if(VIEW==='today'||VIEW==='ads')return;
-  const q=(document.getElementById('q').value||'').trim().toLowerCase(), qd=q.replace(/\D/g,'');
+  let q=(document.getElementById('q').value||'').trim().toLowerCase(); const qd=q.replace(/\D/g,''); if(qd&&qd.length<3)q='';
   const hit=l=>!q||(qd.length>=3&&(l.phone||'').replace(/\D/g,'').includes(qd.replace(/^91(?=\d{10}$)/,'')))||(!qd&&(l.name||'').toLowerCase().includes(q));
   if(q)r.columns=r.columns.map(c=>({...c,leads:c.leads.filter(hit)}));
   const nHits=r.columns.reduce((a,c)=>a+c.leads.length,0);
   document.getElementById('qOut').textContent=q?(nHits?`${nHits} match${nHits===1?'':'es'}`:'No lead with that number'):'';
   if(DRAG)return;
-  document.getElementById('board').innerHTML=r.columns.map(c=>`<section class="col" data-col="${esc(c.title)}" ondragover="dragOver(event)" ondragleave="this.classList.remove('drop')" ondrop="dropOn(event,this)"><h2>${c.title}<span>${c.leads.length}</span></h2>${
+  const html=r.columns.map(c=>`<section class="col" data-col="${esc(c.title)}" ondragover="dragOver(event)" ondragleave="this.classList.remove('drop')" ondrop="dropOn(event,this)"><h2>${c.title}<span>${c.leads.length}</span></h2>${
     c.leads.length?c.leads.slice(0,60).map(l=>`<button class="card v-${vkey(l)}" draggable="true" ondragstart="DRAG=${l.id};event.dataTransfer.setData('text/plain','${l.id}')" ondragend="DRAG=null" onclick="openLead(${l.id})">
       <span class="n">${esc(l.name||'+91 '+l.phone)}</span>
       <span>${chip(vkey(l))} ${l.batch?`<span class="chip">${esc(l.batch)}</span>`:''}</span>
       <span class="r">${esc(l.call_remarks||l.ad_message||'')}</span></button>`).join('')+(c.leads.length>60?`<div class="empty">+${c.leads.length-60} more</div>`:''):'<div class="empty">None</div>'}</section>`).join('');
+  // Only redraw when something changed, and keep each column's scroll position when it does.
+  const bd=document.getElementById('board');
+  if(html!==bd.dataset.html){const top={};bd.querySelectorAll('.col').forEach(c=>top[c.dataset.col]=c.scrollTop);
+    bd.innerHTML=html;bd.dataset.html=html;bd.querySelectorAll('.col').forEach(c=>c.scrollTop=top[c.dataset.col]||0)}
   document.getElementById('feed').innerHTML=r.recent.map(e=>`<div><time>${e.at.slice(11,16)}</time><span><span class="agent">${AGENT[e.agent]||esc(e.agent)}</span> · ${esc(e.name||'lead '+e.lead_id)}: ${e.from_state?esc(e.from_state)+' → ':''}${esc(e.to_state)}</span></div>`).join('');
 }
 async function loadGrader(){
