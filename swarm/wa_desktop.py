@@ -86,12 +86,14 @@ def real_name(n):
     n = (n or "").strip().strip("\u202a\u202c\u200e\u200f").strip()
     return n if n and len(re.sub(r"\D", "", n)) < 7 else ""
 
+# Where WhatsApp keeps names, best first: your saved contact name, then the name people set on
+# their own profile (also stamped on each message they send), then the chat's own title.
+NAME_SOURCES = [("ZWAADDRESSBOOKCONTACT", "ZFULLNAME"), ("ZWAPROFILEPUSHNAME", "ZPUSHNAME"),
+                ("ZWAMESSAGE", "ZPUSHNAME"), ("ZWACHATSESSION", "ZPARTNERNAME")]
+
 def name_map(store):
-    """Chats with people you haven't saved often have no name on the chat itself. WhatsApp keeps
-    their profile name ("push name") and your saved contact names in other tables. Find every table
-    that pairs an id column (…@lid, …@s.whatsapp.net or a phone number) with a *NAME* column.
-    Returns {key: name} where key is the raw id, plus its bare phone digits."""
-    names = {}
+    """{id: name} for every WhatsApp id (…@lid, …@s.whatsapp.net) and bare phone number we can name."""
+    found = {src: {} for src in NAME_SOURCES}
     for f in sorted(Path(store).parent.glob("*.sqlite")):
         try:
             snap = _copy(f)
@@ -99,32 +101,37 @@ def name_map(store):
             continue
         try:
             c = sqlite3.connect(snap)
-            for (t,) in c.execute("select name from sqlite_master where type='table'"):
-                cols = [r[1] for r in c.execute(f'pragma table_info("{t}")')]
-                name_cols = [x for x in cols if "NAME" in x.upper() and "FILE" not in x.upper() and "USER" not in x.upper()]
-                if not name_cols:
+            tables = {t for (t,) in c.execute("select name from sqlite_master where type='table'")}
+            for t, nc in NAME_SOURCES:
+                if t not in tables:
                     continue
-                rows = c.execute(f'select * from "{t}" limit 50000').fetchall()
+                cols = [r[1] for r in c.execute(f'pragma table_info("{t}")')]
+                if nc not in cols:
+                    continue
+                where = " where ZISFROMME=0" if t == "ZWAMESSAGE" and "ZISFROMME" in cols else ""
+                rows = c.execute(f'select * from "{t}"{where} limit 200000').fetchall()
                 idx = {x: i for i, x in enumerate(cols)}
-                id_cols = [x for x in cols if x not in name_cols and sum(
+                id_cols = [x for x in cols if x != nc and sum(
                     1 for r in rows[:500] if str(r[idx[x]] or "").endswith(("@lid", "@s.whatsapp.net")) or _phone_of(r[idx[x]])) >= 3]
-                # Push names (what people call themselves) beat other name columns; saved contact names beat both.
-                rank = lambda x: 0 if "FULL" in x.upper() or "GIVEN" in x.upper() else 1 if "PUSH" in x.upper() else 2
-                for nc in sorted(name_cols, key=rank, reverse=True):
+                for r in rows:
+                    nm = real_name(r[idx[nc]]) if isinstance(r[idx[nc]], str) else ""
+                    if not nm:
+                        continue
                     for ic in id_cols:
-                        for r in rows:
-                            key, nm = r[idx[ic]], r[idx[nc]]
-                            nm = real_name(nm) if isinstance(nm, str) else ""
-                            if key and nm:
-                                names[str(key)] = nm
-                                ph = _phone_of(key)
-                                if ph:
-                                    names[ph] = nm
+                        key = r[idx[ic]]
+                        if not key:
+                            continue
+                        found[(t, nc)].setdefault(str(key), nm)
+                        if _phone_of(key):
+                            found[(t, nc)].setdefault(_phone_of(key), nm)
             c.close()
         except sqlite3.Error:
             pass
         finally:
             shutil.rmtree(snap.parent, ignore_errors=True)
+    names = {}
+    for src in reversed(NAME_SOURCES):  # later (better) sources overwrite earlier ones
+        names.update(found[src])
     return names
 
 def ad_context(c, message_pk):
