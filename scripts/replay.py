@@ -10,7 +10,8 @@ import sys, json, time, argparse, datetime as dt, os
 from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-os.environ.setdefault("LEADS_DB", str(ROOT / "data" / "replay.db"))
+# Always the replay's own file: the replay wipes and rebuilds it, so it must never be your real leads.
+os.environ["LEADS_DB"] = str(ROOT / "data" / "replay.db")
 from swarm import config, db, orchestrator
 
 def main():
@@ -18,6 +19,7 @@ def main():
     ap.add_argument("--speed", type=float, default=0.0)
     ap.add_argument("--until", default="2026-11-27T21:00")
     a = ap.parse_args()
+    assert Path(config.DB_PATH).name == "replay.db", "refusing to reset anything but replay.db"
     Path(config.DB_PATH).unlink(missing_ok=True)
     db.init()
     src = ROOT / "data" / "past_leads.json"
