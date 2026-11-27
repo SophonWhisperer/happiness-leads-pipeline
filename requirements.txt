@@ -1,0 +1,2 @@
+openpyxl>=3.1      # reading the call sheet export
+anthropic>=0.40    # only needed when BRAIN=llm

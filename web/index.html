@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lead Pipeline</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap">
+<style>
+/* Layout: header + metric strip, then a horizontally scrolling board; side panel for add-leads, grader score and agent activity */
+:root{
+  --bg:#f6f5fa; --surface:#fff; --fg:#1d1a2b; --muted:#666079; --line:#e3e0ec; --accent:#6e4fc0;
+  --purple:#b4a7d6; --purple-ink:#4b3590; --yellow:#ffe599; --yellow-ink:#6d5300;
+  --blue:#a4c2f4; --blue-ink:#1d4e9a; --green:#93c47d; --green-ink:#2c5e1e; --grey:#e8e6ef; --grey-ink:#555068;
+  --display:"Space Grotesk",system-ui,sans-serif; --body:"Inter",system-ui,sans-serif;
+}
+@media (prefers-color-scheme: dark){:root{
+  --bg:#14121b; --surface:#1d1a27; --fg:#ebe8f4; --muted:#a19cb6; --line:#2e2a3c; --accent:#b39cf0;
+  --purple:#3b2f63; --purple-ink:#d2c6fa; --yellow:#4a3f12; --yellow-ink:#f5dc8a;
+  --blue:#1f3658; --blue-ink:#b5cdf7; --green:#24401c; --green-ink:#b6e0a5; --grey:#2a2735; --grey-ink:#b8b3c9; color-scheme:dark}}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.45 var(--body)}
+header{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center;padding:16px 20px;border-bottom:1px solid var(--line);background:var(--surface)}
+h1{font:600 20px var(--display);margin:0}
+.sub{color:var(--muted);font-size:13px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{border:0;background:none;padding:6px 14px;font:inherit;color:var(--muted);cursor:pointer}
+.seg button.on{background:var(--accent);color:#fff}
+.spacer{flex:1}
+.clock{font-variant-numeric:tabular-nums;font-weight:500}
+.btn{border:1px solid var(--accent);background:var(--accent);color:#fff;border-radius:8px;padding:7px 14px;font:500 13px var(--body);cursor:pointer}
+.btn.ghost{background:none;color:var(--accent)}
+.btn:focus-visible,.seg button:focus-visible,.card:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.metrics{display:flex;flex-wrap:wrap;gap:8px 28px;padding:14px 20px}
+.metric b{display:block;font:600 22px var(--display);font-variant-numeric:tabular-nums}
+.metric span{font-size:12px;color:var(--muted)}
+.metric.key b{color:var(--accent)}
+main{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:16px;padding:0 20px 24px}
+@media (max-width:980px){main{grid-template-columns:minmax(0,1fr)}}
+.board{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(175px,1fr);gap:10px;overflow-x:auto;padding-bottom:8px;align-items:start}
+.col{background:var(--grey);border-radius:10px;padding:8px;min-height:120px;display:grid;gap:6px;align-content:start;max-height:72vh;overflow-y:auto}
+.col h2{font:600 13px var(--display);margin:2px 4px 4px;display:flex;justify-content:space-between}
+.col h2 span{color:var(--muted);font-variant-numeric:tabular-nums}
+.card{background:var(--surface);border:1px solid var(--line);border-left:5px solid var(--line);border-radius:7px;padding:7px 9px;cursor:pointer;display:grid;gap:2px;text-align:left;font:inherit;color:inherit;width:100%}
+.card .n{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.card .r{font-size:12px;color:var(--muted);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.card.v-purple{border-left-color:var(--purple-ink)} .card.v-yellow{border-left-color:#e0b600}
+.card.v-blue{border-left-color:var(--blue-ink)} .card.v-registered{border-left-color:var(--green-ink)}
+.chip{display:inline-block;font-size:11px;font-weight:600;padding:1px 7px;border-radius:999px;background:var(--grey);color:var(--grey-ink)}
+.chip.purple{background:var(--purple);color:var(--purple-ink)} .chip.yellow{background:var(--yellow);color:var(--yellow-ink)}
+.chip.blue{background:var(--blue);color:var(--blue-ink)} .chip.registered{background:var(--green);color:var(--green-ink)}
+aside{display:grid;gap:14px;align-content:start}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px;display:grid;gap:8px}
+.panel h3{font:600 14px var(--display);margin:0}
+textarea{width:100%;min-height:90px;border:1px solid var(--line);border-radius:8px;padding:8px;font:13px var(--body);background:var(--bg);color:var(--fg);resize:vertical}
+.hint{font-size:12px;color:var(--muted)}
+.feed{display:grid;gap:4px;max-height:280px;overflow-y:auto;font-size:12px}
+.feed div{display:grid;grid-template-columns:44px 1fr;gap:6px}
+.feed time{color:var(--muted);font-variant-numeric:tabular-nums}
+.agent{font-weight:600}
+.cm{border-collapse:collapse;font-size:12px;font-variant-numeric:tabular-nums;width:100%}
+.cm td,.cm th{border:1px solid var(--line);padding:3px 5px;text-align:center}
+.cm td.d{background:var(--purple);color:var(--purple-ink);font-weight:600}
+.drawer{position:fixed;inset:0 0 0 auto;width:min(440px,100%);background:var(--surface);border-left:1px solid var(--line);box-shadow:-8px 0 24px rgba(0,0,0,.12);padding:20px;overflow-y:auto;display:grid;gap:12px;align-content:start}
+.drawer h3{font:600 18px var(--display);margin:0}
+.tl{display:grid;gap:8px;border-left:2px solid var(--line);padding-left:12px}
+.tl div{font-size:13px}.tl small{color:var(--muted);display:block}
+.row{display:flex;flex-wrap:wrap;gap:6px}
+.out{font-size:12px;color:var(--muted)}
+.empty{color:var(--muted);font-size:12px;padding:6px}
+</style>
+</head>
+<body>
+<header>
+  <div><h1>Lead Pipeline</h1><div class="sub">Art of Living · Happiness Program Dec 3-6</div></div>
+  <div class="seg" role="tablist">
+    <button id="tab-live" class="on" onclick="setDb('live')">Your leads</button>
+    <button id="tab-replay" onclick="setDb('replay')">Replay</button>
+  </div>
+  <div class="spacer"></div>
+  <div class="clock" id="clock"></div>
+  <button class="btn" id="replayBtn" onclick="startReplay()" hidden>Run replay</button>
+</header>
+<section class="metrics" id="metrics"></section>
+<main>
+  <div class="board" id="board"></div>
+  <aside>
+    <div class="panel" id="addPanel">
+      <h3>Add today's inquiries</h3>
+      <textarea id="paste" placeholder="One per line: name, number, their message&#10;Ravi Kumar, 98765 43210, What are the batch timings?"></textarea>
+      <div class="row"><button class="btn" onclick="paste()">Add leads</button></div>
+      <div class="out" id="pasteOut"></div>
+    </div>
+    <div class="panel"><h3>Grader vs your grades</h3><div id="grader" class="hint">Loading…</div></div>
+    <div class="panel"><h3>Agent activity</h3><div class="feed" id="feed"></div></div>
+  </aside>
+</main>
+<div class="drawer" id="drawer" hidden></div>
+<script>
+let DB='live', timer=null;
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const COLOUR={purple:'Purple',yellow:'Yellow',blue:'Blue',registered:'Registered',low:'Unqualified',spam:'Spam',repeater:'Repeater',dnp:'DNP'};
+const AGENT={intake:'Intake',triage:'Triage',caller:'Caller',grader:'Grader',followup:'Follow-up',orchestrator:'Orchestrator',whatsapp:'WhatsApp',import:'Import'};
+function vkey(l){return l.state==='registered'?'registered':(l.verdict||'')}
+function chip(k){return k&&COLOUR[k]?`<span class="chip ${k}">${COLOUR[k]}</span>`:''}
+function rupee(n){return n==null?'–':'₹'+n.toLocaleString('en-IN')}
+function setDb(d){DB=d;document.getElementById('tab-live').classList.toggle('on',d==='live');
+  document.getElementById('tab-replay').classList.toggle('on',d==='replay');
+  document.getElementById('replayBtn').hidden=d!=='replay';document.getElementById('addPanel').hidden=d!=='live';load()}
+async function load(){
+  const r=await fetch('/api/board?db='+DB).then(r=>r.json());
+  if(r.empty){document.getElementById('board').innerHTML='<div class="empty">No replay yet. Press Run replay.</div>';
+    document.getElementById('metrics').innerHTML='';document.getElementById('feed').innerHTML='';return}
+  const m=r.metrics;
+  document.getElementById('clock').textContent=(DB==='replay'?'Replay clock ':'')+r.clock.replace('T',' ')+(r.replay_running&&DB==='replay'?' ▶':'');
+  document.getElementById('metrics').innerHTML=[
+    ['Leads',m.leads],['Called',m.called],['Purple',m.purple],['Registered',m.registered],
+    ['Ad spend',rupee(m.spend)],['Per lead',rupee(m.cost_per_lead)],['Per purple lead',rupee(m.cost_per_purple),1],['Per registration',rupee(m.cost_per_registration)]
+  ].map(([k,v,key])=>`<div class="metric ${key?'key':''}"><b>${v}</b><span>${k}</span></div>`).join('');
+  document.getElementById('board').innerHTML=r.columns.map(c=>`<section class="col"><h2>${c.title}<span>${c.leads.length}</span></h2>${
+    c.leads.length?c.leads.slice(0,60).map(l=>`<button class="card v-${vkey(l)}" onclick="openLead(${l.id})">
+      <span class="n">${esc(l.name||'+91 '+l.phone)}</span>
+      <span>${chip(vkey(l))} ${l.batch?`<span class="chip">${esc(l.batch)}</span>`:''}</span>
+      <span class="r">${esc(l.call_remarks||l.ad_message||'')}</span></button>`).join('')+(c.leads.length>60?`<div class="empty">+${c.leads.length-60} more</div>`:''):'<div class="empty">None</div>'}</section>`).join('');
+  document.getElementById('feed').innerHTML=r.recent.map(e=>`<div><time>${e.at.slice(11,16)}</time><span><span class="agent">${AGENT[e.agent]||esc(e.agent)}</span> · ${esc(e.name||'lead '+e.lead_id)}: ${e.from_state?esc(e.from_state)+' → ':''}${esc(e.to_state)}</span></div>`).join('');
+}
+async function loadGrader(){
+  const g=await fetch('/api/grader').then(r=>r.json());
+  if(!g.n){document.getElementById('grader').textContent='Run scripts/eval_grader.py to score the grader.';return}
+  const o=['purple','yellow','unqualified','dnp'];
+  document.getElementById('grader').innerHTML=`<div><b>${Math.round(g.accuracy*100)}%</b> match on your ${g.n} graded leads · ${g.registered_caught_as_purple} registrations graded purple</div>
+  <table class="cm"><tr><th>You \\ Agent</th>${o.map(x=>`<th>${x}</th>`).join('')}</tr>${o.map(a=>`<tr><th>${a}</th>${o.map(b=>`<td class="${a===b?'d':''}">${g.confusion[a][b]}</td>`).join('')}</tr>`).join('')}</table>
+  <div class="hint">Graded from your call remarks with the ${g.brain==='rules'?'offline rules':'Claude'} grader.</div>`;
+}
+async function openLead(id){
+  const d=await fetch(`/api/lead/${id}?db=${DB}`).then(r=>r.json()), l=d.lead, el=document.getElementById('drawer');
+  el.innerHTML=`<div class="row" style="justify-content:space-between"><h3>${esc(l.name||'Unnamed')}</h3><button class="btn ghost" onclick="drawer.hidden=true">Close</button></div>
+  <div>+91 ${esc(l.phone)} · asked ${esc((l.inquiry_at||'').replace('T',' '))}</div>
+  <div>${chip(vkey(l))} ${l.human_verdict&&l.human_verdict!==l.verdict?`<span class="chip">your grade: ${esc(l.human_verdict)}</span>`:''}</div>
+  ${l.ad_message?`<div><small class="hint">Their message</small><br>${esc(l.ad_message)}</div>`:''}
+  ${l.call_remarks?`<div><small class="hint">Call remarks</small><br>${esc(l.call_remarks)}</div>`:''}
+  <div><small class="hint">Change grade</small><div class="row">${['purple','yellow','blue','low','spam'].map(v=>`<button class="btn ghost" onclick="override(${l.id},'${v}')">${COLOUR[v]}</button>`).join('')}</div></div>
+  <div><small class="hint">History</small><div class="tl">${d.events.map(e=>`<div>${AGENT[e.agent]||esc(e.agent)}: ${e.from_state?esc(e.from_state)+' → ':''}<b>${esc(e.to_state)}</b><small>${esc(e.at.replace('T',' '))}${e.detail?' · '+esc(e.detail).slice(0,160):''}</small></div>`).join('')}</div></div>`;
+  el.hidden=false;
+}
+async function override(id,v){await fetch(`/api/lead/${id}/override`,{method:'POST',body:JSON.stringify({db:DB,verdict:v})});openLead(id);load()}
+async function paste(){
+  const t=document.getElementById('paste').value; if(!t.trim())return;
+  const r=await fetch('/api/leads',{method:'POST',body:JSON.stringify({text:t})}).then(r=>r.json());
+  document.getElementById('pasteOut').innerHTML=`Added ${r.added.length}.`+(r.skipped.length?` Skipped: ${r.skipped.map(esc).join('; ')}`:'');
+  if(r.added.length)document.getElementById('paste').value='';load()}
+async function startReplay(){await fetch('/api/replay',{method:'POST',body:JSON.stringify({speed:0.08})});setTimeout(load,500)}
+const drawer=document.getElementById('drawer');
+load();loadGrader();timer=setInterval(load,1500);
+</script>
+</body>
+</html>

@@ -1,0 +1,8 @@
+# Real leads and keys never go to GitHub
+settings.env
+data/*.db
+data/past_leads.json
+data/budget.json
+data/grader_eval.json
+__pycache__/
+*.xlsx
