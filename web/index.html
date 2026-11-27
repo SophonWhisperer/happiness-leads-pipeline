@@ -68,6 +68,9 @@ textarea{width:100%;min-height:90px;border:1px solid var(--line);border-radius:8
 .row{display:flex;flex-wrap:wrap;gap:6px}
 .out{font-size:12px;color:var(--muted)}
 .empty{color:var(--muted);font-size:12px;padding:6px}
+.filters{display:flex;flex-wrap:wrap;gap:8px 12px;padding:0 20px 14px;justify-content:space-between}
+.filters .seg{flex-wrap:wrap}
+.seg button .cnt{opacity:.7;font-variant-numeric:tabular-nums;margin-left:2px}
 .today{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:20px;padding:0 20px 24px;align-items:start}
 .tcol h2{font:600 17px var(--display);margin:0}.tcol h2 span{color:var(--muted);font-variant-numeric:tabular-nums}
 .tcol>.hint{margin:2px 0 10px}
@@ -106,8 +109,12 @@ textarea{width:100%;min-height:90px;border:1px solid var(--line);border-radius:8
   <button class="btn" id="replayBtn" onclick="startReplay()" hidden>Run replay</button>
 </header>
 <section class="metrics" id="metrics"></section>
+<div id="filters" class="filters">
+  <div class="seg small" id="typeSeg"></div>
+  <div class="seg small"><button id="sort-old" class="on" onclick="setSort('old')">Oldest first</button><button id="sort-new" onclick="setSort('new')">Newest first</button></div>
+</div>
 <section id="todayView" class="today">
-  <div class="tcol"><h2>To call <span id="nCall"></span></h2><p class="hint">New inquiries you haven't called yet, oldest first.</p><div id="toCall" class="tlist"></div></div>
+  <div class="tcol"><h2>To call <span id="nCall"></span></h2><p class="hint">New inquiries you haven't called yet.</p><div id="toCall" class="tlist"></div></div>
   <div class="tcol"><h2>Purple follow-ups <span id="nFollow"></span></h2><p class="hint">High priority: your purple leads, 2 days after the last call.</p><div id="toFollow" class="tlist"></div></div>
 </section>
 <main id="boardView" hidden>
@@ -134,7 +141,7 @@ function chip(k){return k&&COLOUR[k]?`<span class="chip ${k}">${COLOUR[k]}</span
 function rupee(n){return n==null?'–':'₹'+n.toLocaleString('en-IN')}
 let VIEW='today';
 function setView(v){VIEW=v;['today','live','replay'].forEach(x=>document.getElementById('tab-'+x).classList.toggle('on',x===v));
-  document.getElementById('todayView').hidden=v!=='today';document.getElementById('boardView').hidden=v==='today';
+  document.getElementById('todayView').hidden=v!=='today';document.getElementById('filters').hidden=v!=='today';document.getElementById('boardView').hidden=v==='today';
   document.getElementById('fetchBtn').hidden=v==='replay';document.getElementById('replayBtn').hidden=v!=='replay';
   if(v==='today'){DB='live';loadToday()} load()}
 function setDb(d){DB=d;setView(d);return;document.getElementById('tab-live').classList.toggle('on',d==='live');
@@ -202,17 +209,32 @@ function row(l,follow){
     <div class="out" id="st-${l.id}"></div></article>`}
 const BATCH={};
 function pickBatch(id,b){BATCH[id]=BATCH[id]===b?null:b;['Morning','Evening'].forEach(x=>document.getElementById(`b-${id}-${x}`).classList.toggle('on',BATCH[id]===x))}
-async function loadToday(){
-  const t=await fetch('/api/today').then(r=>r.json());
-  document.getElementById('nCall').textContent=t.to_call.length;document.getElementById('nFollow').textContent=t.follow_up.length;
-  document.getElementById('toCall').innerHTML=t.to_call.map(l=>row(l,false)).join('')||'<div class="empty">Everyone has been called. Press Fetch new leads.</div>';
-  document.getElementById('toFollow').innerHTML=t.follow_up.map(l=>row(l,true)).join('')||'<div class="empty">No follow-ups due today.</div>';
+// Their first WhatsApp message, grouped by the ad's preset questions.
+const TYPES=[['all','All'],['timings','Batch timings & dates','batch timings'],['callback','Call back','call back from a volunteer'],
+  ['kriya','Sudarshan Kriya','sudarshan kriya'],['location','Location','program location'],['other','All others']];
+let TYPE='all', SORT='old', TODAY=null;
+function typeOf(l){const m=(l.ad_message||'').toLowerCase();return TYPES.filter(t=>t[2]&&m.includes(t[2])).map(t=>t[0])}
+function keep(l){if(TYPE==='all')return true;const ts=typeOf(l);return TYPE==='other'?ts.length===0:ts.includes(TYPE)}
+function order(a,b){const x=a.inquiry_at||'',y=b.inquiry_at||'';return SORT==='old'?x.localeCompare(y):y.localeCompare(x)}
+function setType(t){TYPE=t;renderToday()}
+function setSort(s){SORT=s;['old','new'].forEach(x=>document.getElementById('sort-'+x).classList.toggle('on',x===s));renderToday()}
+async function loadToday(){TODAY=await fetch('/api/today').then(r=>r.json());renderToday()}
+function renderToday(){
+  if(!TODAY)return;
+  const all=[...TODAY.to_call,...TODAY.follow_up];
+  document.getElementById('typeSeg').innerHTML=TYPES.map(([k,label])=>{const n=all.filter(l=>k==='all'||(k==='other'?typeOf(l).length===0:typeOf(l).includes(k))).length;
+    return `<button class="${TYPE===k?'on':''}" onclick="setType('${k}')">${label} <span class="cnt">${n}</span></button>`}).join('');
+  const call=TODAY.to_call.filter(keep).sort(order), fol=TODAY.follow_up.filter(keep).sort(order);
+  document.getElementById('nCall').textContent=call.length;document.getElementById('nFollow').textContent=fol.length;
+  document.getElementById('toCall').innerHTML=call.map(l=>row(l,false)).join('')||`<div class="empty">${TYPE==='all'?'Everyone has been called. Press Fetch new leads.':'No leads with this message.'}</div>`;
+  document.getElementById('toFollow').innerHTML=fol.map(l=>row(l,true)).join('')||'<div class="empty">No follow-ups due today.</div>';
 }
 async function save(id,verdict){
   const remarks=document.getElementById('rm-'+id).value;
   if(!remarks.trim()&&!['dnp','not_lead','registered'].includes(verdict)){document.getElementById('st-'+id).textContent='Add a remark first, in your usual style.';return}
   const r=await fetch(`/api/lead/${id}/call`,{method:'POST',body:JSON.stringify({remarks,verdict,batch:BATCH[id]})}).then(r=>r.json());
   if(r.error){document.getElementById('st-'+id).textContent=r.error;return}
+  if(TODAY){TODAY.to_call=TODAY.to_call.filter(x=>x.id!==id);TODAY.follow_up=TODAY.follow_up.filter(x=>x.id!==id)}
   const el=document.getElementById('lead-'+id);el.classList.add('done');
   el.innerHTML=`<div class="meta">Saved: ${esc(COLOUR[verdict]||verdict.replace('_',' '))}${r.state==='follow_up'?' · follow-up scheduled':''}${r.state==='dnp'?' · back on the list tomorrow':''}</div>`;
   load();
