@@ -58,6 +58,8 @@ def conn(path=None):
 def init(path=None):
     with conn(path) as c:
         c.executescript(SCHEMA)
+        if "ad_ref" not in {r[1] for r in c.execute("pragma table_info(leads)")}:
+            c.execute("alter table leads add column ad_ref text")  # ad preview text from WhatsApp
 
 def norm_phone(p):
     if str(p or "").startswith("lid:"):  # WhatsApp privacy id when the number couldn't be found

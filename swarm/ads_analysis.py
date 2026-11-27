@@ -1,0 +1,237 @@
+"""Join Meta ad results to lead quality, per creative, and turn it into daily recommendations.
+
+Attribution: if a lead knows its ad (ad_id), use it. Otherwise split each lead across the ads that
+ran on the day it arrived, by each ad's share of that day's WhatsApp conversations (spend share if
+Meta reported none). Split leads are fractional, so per-ad counts are estimates and are labelled so.
+"""
+import json, random, datetime as dt
+from collections import defaultdict
+from pathlib import Path
+from . import config, db, meta_ads
+
+DONATION = float(config.get("DONATION", "3000"))
+COURSE_START = config.get("COURSE_START", "2026-12-03")
+
+def bucket(lead):
+    if lead["state"] == "registered":
+        return "registered"
+    if lead["state"] == "dnp" or lead["verdict"] == "dnp":
+        return "dnp"
+    v = lead["verdict"]
+    if v in ("purple", "yellow", "blue"):
+        return v
+    if v in ("low", "spam", "repeater") or lead["state"] in ("spam", "duplicate", "closed"):
+        return "unqualified"
+    return "not_called"
+
+def ensure_sample(path=None):
+    """No Meta connection yet: create three clearly-labelled sample creatives whose daily spend adds
+    up to the real Budget tab, so the view can be explored. Replaced on the first real sync."""
+    meta_ads.init(path)
+    with db.conn(path) as c:
+        if c.execute("select count(*) from ads").fetchone()[0]:
+            return
+        root = Path(__file__).resolve().parent.parent / "data"
+        f = root / "budget.json" if (root / "budget.json").exists() else root / "sample_budget.json"
+        budget = json.loads(f.read_text()) if f.exists() else {}
+        rnd = random.Random(3)
+        ads = [("sample-1", "Sample: Poster, calm sunrise", 0.45, 0.030, 1.0),
+               ("sample-2", "Sample: Video, breath & sleep", 0.35, 0.022, 1.3),
+               ("sample-3", "Sample: Carousel, testimonials", 0.20, 0.015, 0.8)]
+        for ad_id, name, share, ctr, conv_rate in ads:
+            c.execute("insert or replace into ads values(?,?,?,?,?,?,?,?,1)",
+                      (ad_id, name, "Sample campaign", "Sample ad set", "ACTIVE", None, None, None))
+        today = dt.date.today().isoformat()
+        for day, spend in budget.items():
+            if day > today:
+                continue
+            n = (dt.date.fromisoformat(day) - dt.date(2026, 11, 15)).days
+            for ad_id, name, share, ctr, conv_rate in ads:
+                s = round(spend * share * rnd.uniform(0.85, 1.15), 2)
+                impr = int(s * rnd.uniform(9, 12))
+                fatigue = max(0.5, 1 - 0.04 * n) if ad_id == "sample-1" else 1.0
+                clicks = int(impr * ctr * fatigue)
+                c.execute("insert or replace into ad_daily values(?,?,?,?,?,?,?,?)",
+                          (ad_id, day, s, impr, int(impr / (1.2 + 0.08 * n)), clicks,
+                           max(0, int(clicks * 0.25 * conv_rate)), round(1.2 + 0.08 * n, 2)))
+
+def match_ads(path=None):
+    """Link leads to ads using the ad preview WhatsApp saved with the chat (headline or ad id)."""
+    norm = lambda t: " ".join((t or "").lower().split())
+    with db.conn(path) as c:
+        ads = [dict(r) for r in c.execute("select ad_id,name,title,body from ads where sample=0")]
+        n = 0
+        for l in c.execute("select id, ad_ref from leads where ad_ref is not null and (ad_id is null or ad_id='')").fetchall():
+            ref = norm(l["ad_ref"])
+            for a in ads:
+                keys = [a["ad_id"]] + [norm(a[k])[:40] for k in ("title", "body", "name") if a[k] and len(norm(a[k])) >= 8]
+                if any(k and k in ref for k in keys):
+                    c.execute("update leads set ad_id=? where id=?", (a["ad_id"], l["id"]))
+                    n += 1
+                    break
+    return n
+
+def analyse(path=None, today=None):
+    today = today or dt.date.today().isoformat()
+    db.init(path)
+    meta_ads.init(path)
+    match_ads(path)
+    with db.conn(path) as c:
+        ads = {r["ad_id"]: dict(r) for r in c.execute("select * from ads")}
+        daily = [dict(r) for r in c.execute("select * from ad_daily order by day")]
+        leads = [dict(r) for r in c.execute("select id,state,verdict,inquiry_at,next_action_at,attempts,ad_id from leads")]
+    sample = any(a["sample"] for a in ads.values())
+    by_day = defaultdict(list)
+    for d in daily:
+        by_day[d["day"]].append(d)
+    stats = {a: defaultdict(float) for a in ads}
+    for d in daily:
+        s = stats[d["ad_id"]]
+        for k in ("spend", "impressions", "clicks", "conversations", "reach"):
+            s[k] += d[k] or 0
+        s["freq_x_impr"] += (d["frequency"] or 0) * (d["impressions"] or 0)
+    day_rows = defaultdict(lambda: defaultdict(float))
+    for d in daily:
+        day_rows[d["day"]]["spend"] += d["spend"] or 0
+    unattributed = direct = 0
+    for l in leads:
+        day = (l["inquiry_at"] or "")[:10]
+        b = bucket(l)
+        rows = by_day.get(day)
+        day_rows[day]["leads"] += 1
+        day_rows[day][b] += 1
+        if l["ad_id"] in stats:  # WhatsApp told us which ad the chat started from
+            direct += 1
+            stats[l["ad_id"]]["leads"] += 1
+            stats[l["ad_id"]][b] += 1
+            continue
+        if not rows:
+            unattributed += 1
+            continue
+        tot = sum(r["conversations"] for r in rows) or 0
+        key = "conversations" if tot else "spend"
+        tot = tot or sum(r["spend"] for r in rows) or 1
+        for r in rows:
+            w = (r[key] or 0) / tot
+            stats[r["ad_id"]]["leads"] += w
+            stats[r["ad_id"]][b] += w
+    total = defaultdict(float)
+    out = []
+    for ad_id, s in stats.items():
+        purple = s["purple"] + s["registered"]
+        reached = s["leads"] - s["dnp"] - s["not_called"]
+        row = {"ad_id": ad_id, **{k: ads[ad_id][k] for k in ("name", "status", "thumbnail", "body", "title", "campaign")},
+               "spend": round(s["spend"]), "impressions": int(s["impressions"]), "clicks": int(s["clicks"]),
+               "conversations": int(s["conversations"]),
+               "ctr": round(100 * s["clicks"] / s["impressions"], 2) if s["impressions"] else None,
+               "frequency": round(s["freq_x_impr"] / s["impressions"], 2) if s["impressions"] else None,
+               "leads": round(s["leads"], 1), "purple": round(purple, 1), "registered": round(s["registered"], 1),
+               "yellow": round(s["yellow"] + s["blue"], 1), "unqualified": round(s["unqualified"], 1),
+               "dnp": round(s["dnp"], 1), "not_called": round(s["not_called"], 1),
+               "quality": round(100 * purple / reached) if reached >= 1 else None,
+               "cost_per_lead": round(s["spend"] / s["leads"]) if s["leads"] >= 0.5 else None,
+               "cost_per_purple": round(s["spend"] / purple) if purple >= 0.5 else None,
+               "roi": round(100 * (s["registered"] * DONATION - s["spend"]) / s["spend"]) if s["spend"] else None}
+        out.append(row)
+        for k in ("spend", "leads", "conversations", "impressions", "clicks", "dnp", "not_called", "unqualified"):
+            total[k] += s[k]
+        total["purple"] += purple
+        total["registered"] += s["registered"]
+    out.sort(key=lambda r: (r["cost_per_purple"] is None, r["cost_per_purple"] or 0))
+    sp = total["spend"]
+    summary = {"spend": round(sp), "leads": round(total["leads"]), "conversations": int(total["conversations"]),
+               "purple": round(total["purple"]), "registered": round(total["registered"]),
+               "cost_per_lead": round(sp / total["leads"]) if total["leads"] else None,
+               "cost_per_purple": round(sp / total["purple"]) if total["purple"] else None,
+               "revenue": round(total["registered"] * DONATION),
+               "roi": round(100 * (total["registered"] * DONATION - sp) / sp) if sp else None,
+               "unattributed": unattributed, "direct": direct, "sample": sample, "donation": DONATION,
+               "attribution": "direct" if leads and direct >= 0.8 * len(leads) else "estimated"}
+    days = [{"day": d, "spend": round(v["spend"]), "leads": int(v["leads"]),
+             "graded": int(v["leads"] - v["not_called"] - v["dnp"]),
+             "purple": int(v["purple"] + v["registered"])} for d, v in sorted(day_rows.items()) if d]
+    recs = recommend(out, summary, days, daily, leads, today)
+    return {"ads": out, "summary": summary, "days": days, "recommendations": recs, "today": today}
+
+def recommend(ads, summary, days, daily, leads, today):
+    """Plain rules, each with the numbers behind it. Nothing here changes a campaign."""
+    recs = []
+    def add(kind, title, why, priority):
+        recs.append({"kind": kind, "title": title, "why": why, "priority": priority})
+    avg_cpp = summary["cost_per_purple"]
+    active = [a for a in ads if (a["status"] or "ACTIVE") == "ACTIVE" and a["spend"] > 0]
+
+    # 1. Leads waiting: the cheapest win is calling the leads already paid for.
+    stale = [l for l in leads if l["state"] in ("new", "screened", "ready_to_call") and l["inquiry_at"]
+             and l["inquiry_at"] < (dt.datetime.fromisoformat(today) - dt.timedelta(days=1)).isoformat()]
+    if stale:
+        add("ops", f"Call the {len(stale)} leads waiting over a day before adding spend",
+            f"At ₹{summary['cost_per_lead'] or '?'} a lead, they're already paid for, and pickup drops the longer they wait.", 1)
+
+    # 2. Pacing against the course date.
+    days_left = (dt.date.fromisoformat(COURSE_START) - dt.date.fromisoformat(today)).days
+    # Judge recent quality only on days whose leads have been called and graded.
+    recent = [d for d in days if d["day"] <= today and d["graded"] >= 2][-3:]
+    r_spend, r_purple = sum(d["spend"] for d in recent), sum(d["purple"] for d in recent)
+    r_cpp = r_spend / r_purple if r_purple else None
+    today_spend = ([d["spend"] for d in days if d["day"] <= today] or [0])[-1]
+    if days_left <= 1:
+        add("budget", "Wind down spend for this batch",
+            f"The course starts {COURSE_START}. Leads arriving now have little time to register; save budget for the next batch.", 1)
+    elif r_cpp and avg_cpp and r_cpp <= avg_cpp * 1.1 and days_left >= 3:
+        add("budget", f"Increase daily budget about 20% (₹{today_spend} → ₹{round(today_spend * 1.2 / 10) * 10})",
+            f"The last 3 graded days cost ₹{round(r_cpp)} per purple lead vs ₹{avg_cpp} overall, so quality is holding as spend grows. {days_left} days left before the course.", 2)
+    elif r_cpp and avg_cpp and r_cpp > avg_cpp * 1.3:
+        add("budget", "Hold spend at today's level",
+            f"The last 3 graded days cost ₹{round(r_cpp)} per purple lead, {round(100 * (r_cpp / avg_cpp - 1))}% worse than your ₹{avg_cpp} average. Fix creatives before scaling.", 2)
+    elif not r_purple and r_spend:
+        add("budget", "Hold spend until recent leads are called",
+            f"₹{r_spend} spent in the last 3 days but no purple leads graded yet. Call them first so the numbers mean something.", 2)
+
+    # 3. Shift budget toward the creative with the cheapest purple lead.
+    ranked = [a for a in active if a["cost_per_purple"] and a["purple"] >= 1.5]
+    if len(ranked) >= 2:
+        best, worst = ranked[0], ranked[-1]
+        if worst["cost_per_purple"] >= 1.4 * best["cost_per_purple"]:
+            add("creative", f"Move budget from “{worst['name']}” to “{best['name']}”",
+                f"₹{best['cost_per_purple']} per purple lead vs ₹{worst['cost_per_purple']}. Same money, about {round(worst['cost_per_purple'] / best['cost_per_purple'], 1)}× the purple leads.", 2)
+    for a in active:
+        if avg_cpp and a["spend"] >= 0.15 * summary["spend"] and (a["purple"] < 0.5 or (a["cost_per_purple"] or 0) >= 1.6 * avg_cpp):
+            add("creative", f"Pause or replace “{a['name']}”",
+                f"₹{a['spend']} spent, {a['purple']} purple leads (estimated) against ₹{avg_cpp} per purple lead overall.", 2)
+
+    # 4. Creative fatigue: rising frequency or falling click rate.
+    per_ad = defaultdict(list)
+    for d in daily:
+        if d["day"] <= today:
+            per_ad[d["ad_id"]].append(d)
+    names = {a["ad_id"]: a["name"] for a in ads}
+    tired = []
+    for ad_id, rows in per_ad.items():
+        if len(rows) < 6:
+            continue
+        ctr = lambda rs: sum(r["clicks"] for r in rs) / max(1, sum(r["impressions"] for r in rs))
+        first, last = ctr(rows[:3]), ctr(rows[-3:])
+        freq = rows[-1]["frequency"] or 0
+        if (first and last < 0.7 * first) or freq > 2.5:
+            tired.append((names.get(ad_id, ad_id), round(100 * (1 - last / first)) if first else 0, freq))
+    for name, drop, freq in tired:
+        add("creative", f"“{name}” is tiring: add a fresh creative in its style",
+            f"Click rate down {drop}% since launch" + (f", and people have seen it {freq} times on average." if freq > 2.5 else "."), 2)
+    if len(active) < 3:
+        add("creative", "Test 1-2 new creatives",
+            f"Only {len(active)} ad{'s' if len(active) != 1 else ''} running. With 3 or more you can tell which message brings purple leads.", 3)
+
+    # 5. Lead quality per creative (only meaningful when leads are matched to their ad, not split by day).
+    for a in (active if summary.get("attribution") == "direct" else []):
+        called = a["leads"] - a["dnp"] - a["not_called"]
+        if called >= 4 and a["unqualified"] / called > 0.55:
+            add("creative", f"“{a['name']}” draws many unqualified leads",
+                f"{round(100 * a['unqualified'] / called)}% of reached leads were unqualified. Say “₹{int(DONATION)} donation” in the ad copy to filter free-program seekers.", 3)
+
+    # 6. Pickup.
+    dnp = sum(1 for l in leads if l["state"] == "dnp")
+    if leads and dnp / len(leads) > 0.2:
+        add("ops", "Call new leads within an hour",
+            f"{round(100 * dnp / len(leads))}% of your leads never picked up. People answer most while the ad is fresh in their mind.", 3)
+    return sorted(recs, key=lambda r: r["priority"])

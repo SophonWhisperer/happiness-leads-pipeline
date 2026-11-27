@@ -34,6 +34,10 @@ if "ZWAMESSAGE" in tables:
     recent = [r for r in rows if r[2] and r[2] > since]
     print("chats started after Nov 15:", len(recent), "| first msg from them:", sum(1 for r in recent if r[1] == 0),
           "| by kind:", Counter((r[0] or "").split("@")[-1] for r in recent).most_common(5))
+if "ZWAMESSAGEDATAITEM" in tables:
+    print("data item columns:", [x for x in cols("ZWAMESSAGEDATAITEM") if x.startswith("Z")][:30])
+    found_ads = sum(1 for f in w.new_inquiries(dt.datetime(2026, 11, 15).astimezone(), config.get("WA_STORE")) if f.get("ad_ref"))
+    print("new chats that carry an ad preview:", found_ads)
 print("other WhatsApp data files:", [f.name for f in Path(store).parent.glob("*.sqlite")])
 m, where = w.lid_map(store)
 print("privacy id -> phone lookup:", where or "NOT FOUND", "| ids resolved:", len(m))

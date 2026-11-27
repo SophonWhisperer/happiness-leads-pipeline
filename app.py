@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 from swarm import config, db
 from swarm.agents import triage
-from swarm import wa_desktop
+from swarm import wa_desktop, meta_ads, ads_analysis
 
 DBS = {"live": str(ROOT / "data" / "leads.db"), "replay": str(ROOT / "data" / "replay.db")}
 config.DB_PATH = DBS["live"]
@@ -112,6 +112,9 @@ def fetch_whatsapp():
                 known += 1
                 continue
         lid, _ = db.add_lead(f["name"], f["phone"], f["message"], inquiry_at=f["at"], agent="whatsapp fetch")
+        if f.get("ad_ref"):
+            with db.conn() as c:
+                c.execute("update leads set ad_ref=? where id=?", (f["ad_ref"], lid))
         _enqueue(lid, "whatsapp fetch")
         added.append({"id": lid, "name": f["name"], "state": db.get(lid)["state"]})
     return {"added": added, "already_known": known, "checked": len(found)}
@@ -213,6 +216,10 @@ class H(BaseHTTPRequestHandler):
         m = re.fullmatch(r"/api/lead/(\d+)", u.path)
         if m:
             return self.send(lead_detail(which, int(m.group(1))))
+        if u.path == "/api/ads":
+            if not config.get("META_TOKEN"):
+                ads_analysis.ensure_sample()
+            return self.send({**ads_analysis.analyse(), "connected": bool(config.get("META_TOKEN"))})
         if u.path == "/api/today":
             return self.send(today())
         if u.path == "/api/grader":
@@ -226,6 +233,11 @@ class H(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(n) or b"{}")
         if u.path == "/api/leads":
             return self.send(paste_leads(body.get("text", "")))
+        if u.path == "/api/ads/sync":
+            try:
+                return self.send(meta_ads.sync())
+            except meta_ads.AdsError as e:
+                return self.send({"error": str(e)})
         if u.path == "/api/fetch":
             return self.send(fetch_whatsapp())
         m = re.fullmatch(r"/api/lead/(\d+)/call", u.path)
@@ -244,5 +256,13 @@ class H(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     db.init(DBS["live"])
     port = int(os.environ.get("PORT", 8000))
+    if config.get("META_TOKEN"):  # pull the latest ad numbers in the background on start
+        import threading
+        def _bg():
+            try:
+                meta_ads.sync()
+            except Exception as e:
+                print("Meta sync skipped:", e)
+        threading.Thread(target=_bg, daemon=True).start()
     print(f"Lead pipeline running at http://localhost:{port}")
     ThreadingHTTPServer(("127.0.0.1", port), H).serve_forever()

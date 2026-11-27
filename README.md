@@ -13,6 +13,14 @@ The app has three views:
 - **All leads**: the real pipeline as a board. Past leads are loaded with their final colour; paste new inquiries in the side panel.
 - **Replay**: the agents re-run two weeks of real inquiries (Nov 15 to 27) on a fast clock, so you can watch leads get called, graded and followed up.
 
+## Ads view
+
+Spend, ROI and lead quality per creative, next to a daily recommendations pane.
+- Pulls daily spend, clicks, frequency and WhatsApp chats per ad from the Meta Marketing API, read-only (`swarm/meta_ads.py`). Add `META_TOKEN` (ads_read) and `META_AD_ACCOUNT` to `settings.env`. It syncs on start and on "Refresh from Meta".
+- Joins each ad to the grades you gave its leads (`swarm/ads_analysis.py`). If WhatsApp saved the ad preview with the chat, a lead is matched to that ad. Otherwise each day's leads are split across that day's ads by share of chats, and the table marks those numbers as estimates.
+- Recommendations are plain rules with the numbers behind them: scale or hold spend by recent cost per purple lead and days left to the course, move budget to the cheapest purple lead, pause losers, flag tiring creatives (falling click rate, rising frequency), and calling fixes. Nothing is ever changed in Ads Manager.
+- Without a Meta token the view shows clearly labelled sample creatives built on the Budget tab's real daily spend.
+
 ## Fetch new leads from WhatsApp
 
 The **Fetch new leads** button reads the WhatsApp Business app for Mac (`swarm/wa_desktop.py`). The desktop app keeps a synced copy of your chats on disk; the fetcher copies it and picks out one-to-one chats where the other person wrote first and whose number isn't already in your sheet, with their first messages and the time. Nothing is sent and your phone isn't touched. Numbers already in your leads are skipped, so you can press it as often as you like.

@@ -68,6 +68,27 @@ textarea{width:100%;min-height:90px;border:1px solid var(--line);border-radius:8
 .row{display:flex;flex-wrap:wrap;gap:6px}
 .out{font-size:12px;color:var(--muted)}
 .empty{color:var(--muted);font-size:12px;padding:6px}
+.adsv{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:16px;padding:0 20px 24px;align-items:start}
+@media (max-width:980px){.adsv{grid-template-columns:minmax(0,1fr)}}
+.adsmain{display:grid;gap:14px;min-width:0}
+.note{background:var(--yellow);color:var(--yellow-ink);border-radius:8px;padding:8px 12px;font-size:13px}
+.tiles{display:flex;flex-wrap:wrap;gap:8px 28px}
+.chartwrap svg{width:100%;height:auto;display:block}
+.bar{fill:var(--blue)} .line{fill:none;stroke:var(--purple-ink);stroke-width:2} .dot{fill:var(--purple-ink)}
+.ax{fill:var(--muted);font-size:11px;font-family:var(--body)}
+.legend{display:flex;gap:16px;font-size:12px;color:var(--muted)} .sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.sw-spend{background:var(--blue)} .sw-purple{background:var(--purple-ink)}
+.tablewrap{overflow-x:auto}
+.adt{border-collapse:collapse;width:100%;font-size:13px;font-variant-numeric:tabular-nums}
+.adt th{font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);text-align:right;padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+.adt td{text-align:right;padding:8px;border-bottom:1px solid var(--line);white-space:nowrap}
+.adt th:first-child,.adt td:first-child{text-align:left}
+.cr{display:flex;gap:8px;align-items:center;white-space:normal;min-width:180px}.cr img{width:36px;height:36px;object-fit:cover;border-radius:6px}
+.cr small{display:block;color:var(--muted);font-size:11px}
+.recs{position:sticky;top:12px}
+.rec{border-left:3px solid var(--line);padding:6px 0 6px 10px;display:grid;gap:3px;margin-bottom:8px}
+.rec.p1{border-left-color:#d1453b}.rec.p2{border-left-color:var(--accent)}
+.rec p{margin:0;font-size:12px;color:var(--muted)}.rec .chip{justify-self:start}
 .filters{display:flex;flex-wrap:wrap;gap:8px 12px;padding:0 20px 14px;justify-content:space-between}
 .filters .seg{flex-wrap:wrap}
 .seg button .cnt{opacity:.7;font-variant-numeric:tabular-nums;margin-left:2px}
@@ -100,6 +121,7 @@ textarea{width:100%;min-height:90px;border:1px solid var(--line);border-radius:8
   <div class="seg" role="tablist">
     <button id="tab-today" class="on" onclick="setView('today')">Today</button>
     <button id="tab-live" onclick="setDb('live')">All leads</button>
+    <button id="tab-ads" onclick="setView('ads')">Ads</button>
     <button id="tab-replay" onclick="setDb('replay')">Replay</button>
   </div>
   <div class="spacer"></div>
@@ -116,6 +138,21 @@ textarea{width:100%;min-height:90px;border:1px solid var(--line);border-radius:8
 <section id="todayView" class="today">
   <div class="tcol"><h2>To call <span id="nCall"></span></h2><p class="hint">New inquiries you haven't called yet.</p><div id="toCall" class="tlist"></div></div>
   <div class="tcol"><h2>Purple follow-ups <span id="nFollow"></span></h2><p class="hint">High priority: your purple leads, 2 days after the last call.</p><div id="toFollow" class="tlist"></div></div>
+</section>
+<section id="adsView" class="adsv" hidden>
+  <div class="adsmain">
+    <div id="adsNote" class="note" hidden></div>
+    <div class="tiles" id="adsTiles"></div>
+    <div class="panel"><h3>Daily spend and purple leads</h3><div id="adsChart" class="chartwrap"></div>
+      <div class="legend"><span><i class="sw sw-spend"></i>Spend (₹)</span><span><i class="sw sw-purple"></i>Purple leads</span></div></div>
+    <div class="panel"><h3>By creative</h3><div class="tablewrap"><table class="adt" id="adsTable"></table></div>
+      <p class="hint" id="adsAttr"></p></div>
+  </div>
+  <aside class="panel recs"><div class="row" style="justify-content:space-between;align-items:center"><h3>Recommendations</h3>
+    <button class="btn ghost" id="syncBtn" onclick="syncAds()">Refresh from Meta</button></div>
+    <div class="out" id="syncOut"></div>
+    <div id="recs"></div>
+    <p class="hint">Suggestions only. Nothing changes in Ads Manager unless you do it.</p></aside>
 </section>
 <main id="boardView" hidden>
   <div class="board" id="board"></div>
@@ -140,8 +177,9 @@ function vkey(l){return l.state==='registered'?'registered':(l.verdict||'')}
 function chip(k){return k&&COLOUR[k]?`<span class="chip ${k}">${COLOUR[k]}</span>`:''}
 function rupee(n){return n==null?'–':'₹'+n.toLocaleString('en-IN')}
 let VIEW='today';
-function setView(v){VIEW=v;['today','live','replay'].forEach(x=>document.getElementById('tab-'+x).classList.toggle('on',x===v));
-  document.getElementById('todayView').hidden=v!=='today';document.getElementById('filters').hidden=v!=='today';document.getElementById('boardView').hidden=v==='today';
+function setView(v){VIEW=v;['today','live','ads','replay'].forEach(x=>document.getElementById('tab-'+x).classList.toggle('on',x===v));
+  document.getElementById('todayView').hidden=v!=='today';document.getElementById('filters').hidden=v!=='today';document.getElementById('boardView').hidden=v==='today'||v==='ads';
+  document.getElementById('adsView').hidden=v!=='ads';document.getElementById('metrics').hidden=v==='ads';if(v==='ads'){DB='live';loadAds()}
   document.getElementById('fetchBtn').hidden=v==='replay';document.getElementById('replayBtn').hidden=v!=='replay';
   if(v==='today'){DB='live';loadToday()} load()}
 function setDb(d){DB=d;setView(d);return;document.getElementById('tab-live').classList.toggle('on',d==='live');
@@ -157,7 +195,7 @@ async function load(){
     ['Leads',m.leads],['Called',m.called],['Purple',m.purple],['Registered',m.registered],
     ['Ad spend',rupee(m.spend)],['Per lead',rupee(m.cost_per_lead)],['Per purple lead',rupee(m.cost_per_purple),1],['Per registration',rupee(m.cost_per_registration)]
   ].map(([k,v,key])=>`<div class="metric ${key?'key':''}"><b>${v}</b><span>${k}</span></div>`).join('');
-  if(VIEW==='today')return;
+  if(VIEW==='today'||VIEW==='ads')return;
   document.getElementById('board').innerHTML=r.columns.map(c=>`<section class="col"><h2>${c.title}<span>${c.leads.length}</span></h2>${
     c.leads.length?c.leads.slice(0,60).map(l=>`<button class="card v-${vkey(l)}" onclick="openLead(${l.id})">
       <span class="n">${esc(l.name||'+91 '+l.phone)}</span>
@@ -245,6 +283,40 @@ async function fetchWA(){
   b.disabled=false;o.textContent=r.error?r.error:`${r.added.length} new lead${r.added.length===1?'':'s'} · ${r.already_known} already known`;
   if(VIEW==='today')loadToday();load();
 }
+const KIND={budget:'Budget',creative:'Creative',ops:'Calling'};
+const fmt=n=>n==null?'–':Number(n).toLocaleString('en-IN');
+async function loadAds(){
+  const r=await fetch('/api/ads').then(r=>r.json()), m=r.summary;
+  const note=document.getElementById('adsNote');
+  note.hidden=!m.sample; note.innerHTML='Showing <b>sample creatives</b>: your real daily spend from the Budget tab, split across three made-up ads. Connect Meta (settings.env) and press Refresh to see your real creatives.';
+  document.getElementById('adsTiles').innerHTML=[['Spend','₹'+fmt(m.spend)],['Leads',fmt(m.leads)],['Purple',fmt(m.purple)],['Registered',fmt(m.registered)],
+    ['Per lead','₹'+fmt(m.cost_per_lead)],['Per purple lead','₹'+fmt(m.cost_per_purple),1],['Donations',`₹${fmt(m.revenue)}`],['ROI',m.roi==null?'–':m.roi+'%',1]]
+    .map(([k,v,key])=>`<div class="metric ${key?'key':''}"><b>${v}</b><span>${k}</span></div>`).join('');
+  document.getElementById('adsChart').innerHTML=chart(r.days.filter(d=>d.day<=r.today));
+  const est=m.attribution!=='direct';
+  document.getElementById('adsTable').innerHTML=`<thead><tr><th>Creative</th><th>Spend</th><th>CTR</th><th>Freq.</th><th>Chats</th><th>Leads${est?'*':''}</th><th>Purple${est?'*':''}</th><th>Unqual.${est?'*':''}</th><th>DNP${est?'*':''}</th><th>Per purple</th><th>Quality</th><th>ROI</th></tr></thead><tbody>${
+    r.ads.map(a=>`<tr><td class="cr">${a.thumbnail?`<img src="${esc(a.thumbnail)}" alt="">`:''}<span>${esc(a.name)}<small>${esc(a.status||'')}</small></span></td>
+      <td>₹${fmt(a.spend)}</td><td>${a.ctr??'–'}%</td><td>${a.frequency??'–'}</td><td>${fmt(a.conversations)}</td><td>${a.leads}</td>
+      <td><span class="chip purple">${a.purple}</span></td><td>${a.unqualified}</td><td>${a.dnp}</td><td><b>₹${fmt(a.cost_per_purple)}</b></td>
+      <td>${a.quality==null?'–':a.quality+'%'}</td><td>${a.roi==null?'–':a.roi+'%'}</td></tr>`).join('')}</tbody>`;
+  document.getElementById('adsAttr').textContent=(est?'* Estimated: WhatsApp didn\'t say which ad each chat came from, so each day\'s leads are split across that day\'s ads by their share of chats. ':'Leads are matched to the ad their chat started from. ')+
+    `Quality = purple leads out of leads you reached. ROI counts ₹${fmt(m.donation)} per registration against spend.`;
+  document.getElementById('recs').innerHTML=r.recommendations.map(x=>`<div class="rec p${x.priority}"><span class="chip">${KIND[x.kind]||x.kind}</span><b>${esc(x.title)}</b><p>${esc(x.why)}</p></div>`).join('')||'<div class="empty">Nothing to change today.</div>';
+  document.getElementById('syncBtn').hidden=!r.connected;
+}
+function chart(days){
+  if(!days.length)return '<div class="empty">No spend yet.</div>';
+  const W=720,H=200,P=28,bw=(W-P*2)/days.length, maxS=Math.max(...days.map(d=>d.spend),1), maxP=Math.max(...days.map(d=>d.purple),1);
+  const y=v=>H-P-(v/maxS)*(H-P*2), yp=v=>H-P-(v/maxP)*(H-P*2);
+  const bars=days.map((d,i)=>`<rect x="${P+i*bw+2}" y="${y(d.spend)}" width="${bw-4}" height="${H-P-y(d.spend)}" rx="2" class="bar"><title>${d.day}: ₹${d.spend}, ${d.leads} leads, ${d.purple} purple</title></rect>`).join('');
+  const pts=days.map((d,i)=>`${P+i*bw+bw/2},${yp(d.purple)}`).join(' ');
+  const dots=days.map((d,i)=>`<circle cx="${P+i*bw+bw/2}" cy="${yp(d.purple)}" r="3.5" class="dot"/>`).join('');
+  const lab=days.map((d,i)=>i%3===0?`<text x="${P+i*bw+bw/2}" y="${H-8}" class="ax" text-anchor="middle">${d.day.slice(5)}</text>`:'').join('');
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Daily spend and purple leads"><text x="${P}" y="14" class="ax">₹${maxS}</text><text x="${W-P}" y="14" class="ax" text-anchor="end">${maxP} purple</text>${bars}<polyline points="${pts}" class="line"/>${dots}${lab}</svg>`;
+}
+async function syncAds(){const o=document.getElementById('syncOut');o.textContent='Pulling from Meta…';
+  const r=await fetch('/api/ads/sync',{method:'POST',body:'{}'}).then(r=>r.json());
+  o.textContent=r.error?r.error:`Updated ${r.ads} ads, ${r.since} to ${r.until}.`;loadAds()}
 setView('today');loadGrader();timer=setInterval(load,1500);
 </script>
 </body>

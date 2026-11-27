@@ -81,6 +81,20 @@ def lid_map(store):
             shutil.rmtree(snap.parent, ignore_errors=True)
     return best, where
 
+def ad_context(c, message_pk):
+    """Click-to-WhatsApp chats open with a preview of the ad (headline, link). WhatsApp keeps that
+    preview as a data item on the first message. Returns its text, or None."""
+    try:
+        cols = [r[1] for r in c.execute("pragma table_info(ZWAMESSAGEDATAITEM)")]
+    except sqlite3.Error:
+        return None
+    want = [x for x in ("ZTITLE", "ZSUMMARY", "ZMATCHEDTEXT", "ZCONTENT1", "ZCONTENT2") if x in cols]
+    if "ZMESSAGE" not in cols or not want:
+        return None
+    r = c.execute(f"select {','.join(want)} from ZWAMESSAGEDATAITEM where ZMESSAGE=? limit 1", (message_pk,)).fetchone()
+    text = " | ".join(str(v) for v in (r or []) if v)
+    return text or None
+
 def to_dt(apple_seconds):
     # Stored in UTC seconds since 2001-01-01; shown in the Mac's local time.
     utc = APPLE_EPOCH + dt.timedelta(seconds=float(apple_seconds or 0))
@@ -106,17 +120,18 @@ def new_inquiries(since, store_path=None, first_hour_msgs=3):
             group by s.Z_PK having first_at > ?""", (since_s,)).fetchall()
         out = []
         for ch in chats:
-            msgs = c.execute("""select ZISFROMME me, ZTEXT text, ZMESSAGEDATE at from ZWAMESSAGE
+            msgs = c.execute("""select Z_PK pk, ZISFROMME me, ZTEXT text, ZMESSAGEDATE at from ZWAMESSAGE
                                 where ZCHATSESSION=? order by ZMESSAGEDATE limit 20""", (ch["id"],)).fetchall()
             if not msgs or msgs[0]["me"]:
                 continue  # you started this chat, so it isn't an ad inquiry
             first = msgs[0]["at"]
             texts = [m["text"].strip() for m in msgs
                      if not m["me"] and m["text"] and m["at"] - first < 3600][:first_hour_msgs]
+            ad_ref = ad_context(c, msgs[0]["pk"])
             jid = ch["jid"]
             phone = lids.get(jid) if jid.endswith("@lid") else jid.split("@")[0]
             out.append({"name": ch["name"] or "", "phone": phone or "", "lid": jid if jid.endswith("@lid") else None,
-                        "message": " / ".join(texts), "at": to_dt(first).isoformat(timespec="minutes")})
+                        "message": " / ".join(texts), "ad_ref": ad_ref, "at": to_dt(first).isoformat(timespec="minutes")})
         return sorted(out, key=lambda x: x["at"])
     finally:
         c.close()
