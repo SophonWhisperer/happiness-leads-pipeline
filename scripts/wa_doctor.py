@@ -41,6 +41,18 @@ if "ZWAMESSAGEDATAITEM" in tables:
 print("other WhatsApp data files:", [f.name for f in Path(store).parent.glob("*.sqlite")])
 m, where = w.lid_map(store)
 print("privacy id -> phone lookup:", where or "NOT FOUND", "| ids resolved:", len(m))
+print("name columns in WhatsApp's files (table.column: real names / phone-like):")
+for f in sorted(Path(store).parent.glob("*.sqlite")):
+    try:
+        sn = w._copy(f); cc = sqlite3.connect(sn)
+        for (t,) in cc.execute("select name from sqlite_master where type='table'"):
+            for col in [r[1] for r in cc.execute(f'pragma table_info("{t}")') if "NAME" in r[1].upper()]:
+                vals = [v for (v,) in cc.execute(f'select "{col}" from "{t}" limit 20000') if isinstance(v, str) and v.strip()]
+                if vals:
+                    print(f"   {f.name}:{t}.{col}: {sum(1 for v in vals if w.real_name(v))} / {sum(1 for v in vals if not w.real_name(v))}")
+        cc.close()
+    except Exception as e:
+        print("   ", f.name, "unreadable:", type(e).__name__)
 names = w.name_map(store)
 print("names found in WhatsApp's files:", len(names))
 found = w.new_inquiries(dt.datetime(2026, 11, 15).astimezone(), config.get("WA_STORE"))
