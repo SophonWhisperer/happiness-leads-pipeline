@@ -11,7 +11,8 @@ for pat in w.CANDIDATES:
     for h in sorted(set(glob.glob(os.path.expanduser(pat)))):
         print("  ", h.replace(os.path.expanduser("~"), "~"), f"{os.path.getsize(h)//1024} KB",
               "modified", dt.datetime.fromtimestamp(os.path.getmtime(h)).strftime("%b %d %H:%M"))
-store = w.find_store(None)
+from swarm import config
+store = w.find_store(config.get("WA_STORE"))
 print("Fetch uses:", str(store).replace(os.path.expanduser("~"), "~"))
 snap = w._copy(store)
 c = sqlite3.connect(snap)
