@@ -6,7 +6,7 @@ first message came from the other person, after the last fetch.
 
 macOS may ask "Terminal would like to access data from other apps" the first time: click Allow.
 """
-import glob, os, shutil, sqlite3, tempfile, datetime as dt
+import glob, os, re, shutil, sqlite3, tempfile, datetime as dt
 from pathlib import Path
 
 APPLE_EPOCH = dt.datetime(2001, 1, 1)
@@ -42,6 +42,45 @@ def _copy(store):
                          "Full Disk Access, turn on Terminal, then restart run.sh.")
     return tmp / store.name
 
+PHONE_RE = re.compile(r"^\+?(\d{10,15})(@s\.whatsapp\.net)?$")
+
+def _phone_of(v):
+    m = PHONE_RE.match(str(v or "").strip())
+    return m.group(1) if m else None
+
+def lid_map(store):
+    """Newer WhatsApp keys chats by a privacy id ("123...@lid") instead of the phone number.
+    The phone number still sits in another table (or another .sqlite file in the same folder).
+    We look for any table that has a column of "@lid" values next to a column of phone numbers,
+    and build lid -> phone from it. Returns ({lid: phone}, where_it_was_found)."""
+    best, where = {}, None
+    for f in sorted(Path(store).parent.glob("*.sqlite")):
+        try:
+            snap = _copy(f)
+        except FetchError:
+            continue
+        try:
+            c = sqlite3.connect(snap)
+            for (t,) in c.execute("select name from sqlite_master where type='table'"):
+                cols = [r[1] for r in c.execute(f'pragma table_info("{t}")')]
+                text_cols = [x for x in cols if x not in ("Z_PK", "Z_ENT", "Z_OPT")]
+                if len(text_cols) < 2:
+                    continue
+                rows = c.execute(f'select {",".join(chr(34)+x+chr(34) for x in text_cols)} from "{t}" limit 20000').fetchall()
+                lid_cols = [i for i, x in enumerate(text_cols) if sum(1 for r in rows if str(r[i] or "").endswith("@lid")) >= 3]
+                ph_cols = [i for i, x in enumerate(text_cols) if sum(1 for r in rows if _phone_of(r[i])) >= 3]
+                for li in lid_cols:
+                    for pi in ph_cols:
+                        m = {r[li]: _phone_of(r[pi]) for r in rows if str(r[li] or "").endswith("@lid") and _phone_of(r[pi])}
+                        if len(m) > len(best):
+                            best, where = m, f"{f.name}:{t}.{text_cols[li]}->{text_cols[pi]}"
+            c.close()
+        except sqlite3.Error:
+            pass
+        finally:
+            shutil.rmtree(snap.parent, ignore_errors=True)
+    return best, where
+
 def to_dt(apple_seconds):
     # Stored in UTC seconds since 2001-01-01; shown in the Mac's local time.
     utc = APPLE_EPOCH + dt.timedelta(seconds=float(apple_seconds or 0))
@@ -49,7 +88,9 @@ def to_dt(apple_seconds):
 
 def new_inquiries(since, store_path=None, first_hour_msgs=3):
     """Return [{name, phone, message, at}] for chats started by the other person after `since`."""
-    snap = _copy(find_store(store_path))
+    store = find_store(store_path)
+    lids, _ = lid_map(store)
+    snap = _copy(store)
     c = sqlite3.connect(snap)
     c.row_factory = sqlite3.Row
     try:
@@ -61,7 +102,7 @@ def new_inquiries(since, store_path=None, first_hour_msgs=3):
             select s.Z_PK id, s.ZCONTACTJID jid, s.ZPARTNERNAME name,
                    min(m.ZMESSAGEDATE) first_at
             from ZWACHATSESSION s join ZWAMESSAGE m on m.ZCHATSESSION = s.Z_PK
-            where s.ZCONTACTJID like '%@s.whatsapp.net'
+            where (s.ZCONTACTJID like '%@s.whatsapp.net' or s.ZCONTACTJID like '%@lid')
             group by s.Z_PK having first_at > ?""", (since_s,)).fetchall()
         out = []
         for ch in chats:
@@ -72,7 +113,9 @@ def new_inquiries(since, store_path=None, first_hour_msgs=3):
             first = msgs[0]["at"]
             texts = [m["text"].strip() for m in msgs
                      if not m["me"] and m["text"] and m["at"] - first < 3600][:first_hour_msgs]
-            out.append({"name": ch["name"] or "", "phone": ch["jid"].split("@")[0],
+            jid = ch["jid"]
+            phone = lids.get(jid) if jid.endswith("@lid") else jid.split("@")[0]
+            out.append({"name": ch["name"] or "", "phone": phone or "", "lid": jid if jid.endswith("@lid") else None,
                         "message": " / ".join(texts), "at": to_dt(first).isoformat(timespec="minutes")})
         return sorted(out, key=lambda x: x["at"])
     finally:

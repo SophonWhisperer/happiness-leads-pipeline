@@ -60,6 +60,8 @@ def init(path=None):
         c.executescript(SCHEMA)
 
 def norm_phone(p):
+    if str(p or "").startswith("lid:"):  # WhatsApp privacy id when the number couldn't be found
+        return p
     d = re.sub(r"\D", "", p or "")
     return d[-10:] if len(d) >= 10 else d
 

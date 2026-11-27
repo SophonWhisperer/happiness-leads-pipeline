@@ -105,6 +105,8 @@ def fetch_whatsapp():
         return {"error": str(e)}
     added, known = [], 0
     for f in found:
+        if not f["phone"]:
+            f["phone"] = "lid:" + f["lid"].split("@")[0]
         with db.conn() as c:
             if c.execute("select 1 from leads where phone=?", (db.norm_phone(f["phone"]),)).fetchone():
                 known += 1

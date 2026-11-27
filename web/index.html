@@ -192,7 +192,7 @@ function row(l,follow){
   const vs=follow?[...VERDICTS,['registered','Registered']]:VERDICTS;
   return `<article class="lead" id="lead-${l.id}">
     <div class="lhead"><div><b>${esc(l.name||'Unnamed')}</b> ${l.state==='dnp'?'':chip(vkey(l))} ${l.state==='dnp'?`<span class="chip">DNP ×${l.attempts}</span>`:''}</div>
-      <a class="phone" href="tel:+91${esc(l.phone)}">+91 ${esc(l.phone.replace(/(\d{5})(\d{5})/,'$1 $2'))}</a></div>
+      ${l.phone.startsWith('lid:')?'<span class="meta">Number hidden by WhatsApp: open the chat</span>':`<a class="phone" href="tel:+91${esc(l.phone)}">+91 ${esc(l.phone.replace(/(\d{5})(\d{5})/,'$1 $2'))}</a>`}</div>
     <div class="meta">Asked ${esc((l.inquiry_at||'').replace('T',' '))} · ${ago(l.inquiry_at)}</div>
     ${l.ad_message?`<div class="q">“${esc(l.ad_message)}”</div>`:''}${prev}
     <textarea id="rm-${l.id}" placeholder="Call remarks, e.g. Will do - morning batch"></textarea>
