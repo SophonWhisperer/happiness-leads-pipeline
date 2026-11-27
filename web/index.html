@@ -52,6 +52,11 @@ main{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:16px;padding:0 2
 aside{display:grid;gap:14px;align-content:start}
 .panel{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px;display:grid;gap:8px}
 .panel h3{font:600 14px var(--display);margin:0}
+.col.drop{outline:2px dashed var(--accent);outline-offset:-2px}
+.drawer .edit{display:grid;gap:8px;border:1px solid var(--line);border-radius:8px;padding:10px}
+.drawer input{border:1px solid var(--line);border-radius:6px;padding:4px 6px;font:13px var(--body);background:var(--bg);color:var(--fg)}
+.drawer details label{display:grid;gap:2px;margin:6px 0}
+.drawer .btn.on{border-color:var(--accent);font-weight:600}
 textarea{width:100%;min-height:90px;border:1px solid var(--line);border-radius:8px;padding:8px;font:13px var(--body);background:var(--bg);color:var(--fg);resize:vertical}
 .hint{font-size:12px;color:var(--muted)}
 .feed{display:grid;gap:4px;max-height:280px;overflow-y:auto;font-size:12px}
@@ -213,8 +218,9 @@ async function load(){
   if(q)r.columns=r.columns.map(c=>({...c,leads:c.leads.filter(hit)}));
   const nHits=r.columns.reduce((a,c)=>a+c.leads.length,0);
   document.getElementById('qOut').textContent=q?(nHits?`${nHits} match${nHits===1?'':'es'}`:'No lead with that number'):'';
-  document.getElementById('board').innerHTML=r.columns.map(c=>`<section class="col"><h2>${c.title}<span>${c.leads.length}</span></h2>${
-    c.leads.length?c.leads.slice(0,60).map(l=>`<button class="card v-${vkey(l)}" onclick="openLead(${l.id})">
+  if(DRAG)return;
+  document.getElementById('board').innerHTML=r.columns.map(c=>`<section class="col" data-col="${esc(c.title)}" ondragover="dragOver(event)" ondragleave="this.classList.remove('drop')" ondrop="dropOn(event,this)"><h2>${c.title}<span>${c.leads.length}</span></h2>${
+    c.leads.length?c.leads.slice(0,60).map(l=>`<button class="card v-${vkey(l)}" draggable="true" ondragstart="DRAG=${l.id};event.dataTransfer.setData('text/plain','${l.id}')" ondragend="DRAG=null" onclick="openLead(${l.id})">
       <span class="n">${esc(l.name||'+91 '+l.phone)}</span>
       <span>${chip(vkey(l))} ${l.batch?`<span class="chip">${esc(l.batch)}</span>`:''}</span>
       <span class="r">${esc(l.call_remarks||l.ad_message||'')}</span></button>`).join('')+(c.leads.length>60?`<div class="empty">+${c.leads.length-60} more</div>`:''):'<div class="empty">None</div>'}</section>`).join('');
@@ -228,18 +234,46 @@ async function loadGrader(){
   <table class="cm"><tr><th>You \\ Agent</th>${o.map(x=>`<th>${x}</th>`).join('')}</tr>${o.map(a=>`<tr><th>${a}</th>${o.map(b=>`<td class="${a===b?'d':''}">${g.confusion[a][b]}</td>`).join('')}</tr>`).join('')}</table>
   <div class="hint">Graded from your call remarks with the ${g.brain==='rules'?'offline rules':'Claude'} grader.</div>`;
 }
-async function openLead(id){
-  const d=await fetch(`/api/lead/${id}?db=${DB}`).then(r=>r.json()), l=d.lead, el=document.getElementById('drawer');
+const COLS=['New','To call','Did not pick','Graded','Follow-up','Registered','Closed'];
+let DRAG=null;
+function dragOver(e){e.preventDefault();e.currentTarget.classList.add('drop')}
+async function dropOn(e,col){e.preventDefault();col.classList.remove('drop');const id=+e.dataTransfer.getData('text/plain');DRAG=null;if(id)await moveTo(id,col.dataset.col)}
+function colOf(l){const s=l.state;return s==='registered'?'Registered':['closed','spam','duplicate'].includes(s)?'Closed':s==='follow_up'?'Follow-up':s==='dnp'?'Did not pick':
+  ['ready_to_call','calling'].includes(s)?'To call':['new','screened','needs_review'].includes(s)?'New':'Graded'}
+async function moveTo(id,column){
+  const fo=document.getElementById('ed-next');
+  const r=await fetch(`/api/lead/${id}/move`,{method:'POST',body:JSON.stringify({db:DB,column,follow_on:column==='Follow-up'&&fo&&fo.value?fo.value:null})}).then(r=>r.json());
+  if(r.error){alert(r.error);return}
+  await load();if(!drawer.hidden&&drawer.dataset.id==id)openLead(id,`Moved to ${column}.`)}
+async function openLead(id,msg){
+  const d=await fetch(`/api/lead/${id}?db=${DB}`).then(r=>r.json()), l=d.lead, el=document.getElementById('drawer'), here=colOf(l);
+  el.dataset.id=id;
   el.innerHTML=`<div class="row" style="justify-content:space-between"><h3>${esc(l.name||'Unnamed')}</h3><button class="btn ghost" onclick="drawer.hidden=true">Close</button></div>
-  <div>+91 ${esc(l.phone)} · asked ${esc((l.inquiry_at||'').replace('T',' '))}</div>
-  <div>${chip(vkey(l))} ${l.human_verdict&&l.human_verdict!==l.verdict?`<span class="chip">your grade: ${esc(l.human_verdict)}</span>`:''}</div>
+  <div>${l.phone.startsWith('lid:')?'Number hidden by WhatsApp':`<a class="phone" href="tel:+91${esc(l.phone)}">+91 ${esc(l.phone.replace(/(\d{5})(\d{5})/,'$1 $2'))}</a>`} · asked ${esc((l.inquiry_at||'').replace('T',' '))}</div>
+  <div>${chip(vkey(l))} ${l.human_verdict&&l.human_verdict!==l.verdict?`<span class="chip">your grade: ${esc(l.human_verdict)}</span>`:''} <span class="chip">${here}</span></div>
   ${l.ad_message?`<div><small class="hint">Their message</small><br>${esc(l.ad_message)}</div>`:''}
-  ${l.call_remarks?`<div><small class="hint">Call remarks</small><br>${esc(l.call_remarks)}</div>`:''}
-  <div><small class="hint">Change grade</small><div class="row">${['purple','yellow','blue','low','spam'].map(v=>`<button class="btn ghost" onclick="override(${l.id},'${v}')">${COLOUR[v]}</button>`).join('')}</div></div>
-  <div><small class="hint">History</small><div class="tl">${d.events.map(e=>`<div>${AGENT[e.agent]||esc(e.agent)}: ${e.from_state?esc(e.from_state)+' → ':''}<b>${esc(e.to_state)}</b><small>${esc(e.at.replace('T',' '))}${e.detail?' · '+esc(e.detail).slice(0,160):''}</small></div>`).join('')}</div></div>`;
-  el.hidden=false;
+  <div class="edit"><small class="hint">Latest update (they called back, asked for a date…)</small>
+    <textarea id="ed-note" placeholder="e.g. Called back, wants the Dec 13 evening batch"></textarea>
+    <div class="row"><span class="seg small">${['Morning','Evening'].map(b=>`<button id="ed-b-${b}" class="${l.batch===b?'on':''}" onclick="edBatch('${b}')">${b}</button>`).join('')}</span>
+      <label class="hint">Next follow-up <input type="date" id="ed-next" value="${esc((l.next_action_at||'').slice(0,10))}"></label></div>
+    <details><summary class="hint">Edit name or earlier remarks</summary>
+      <label class="hint">Name <input id="ed-name" value="${esc(l.name||'')}"></label>
+      <textarea id="ed-remarks">${esc(l.call_remarks||'')}</textarea></details>
+    <div class="row"><button class="btn" onclick="saveEdit(${l.id})">Save update</button><span class="out" id="ed-out">${esc(msg||'')}</span></div></div>
+  <div><small class="hint">Change grade</small><div class="row">${['purple','yellow','blue','low','spam'].map(v=>`<button class="btn ghost ${l.verdict===v?'on':''}" onclick="override(${l.id},'${v}')">${COLOUR[v]}</button>`).join('')}</div></div>
+  <div><small class="hint">Move to</small><div class="row">${COLS.map(c=>`<button class="btn ghost ${c===here?'on':''}" ${c===here?'disabled':''} onclick="moveTo(${l.id},'${c}')">${c}</button>`).join('')}</div>
+    <small class="hint">Or drag the card to another column.</small></div>
+  <div><small class="hint">History</small><div class="tl">${d.events.slice().reverse().map(e=>`<div>${AGENT[e.agent]||esc(e.agent)}: ${e.from_state&&e.from_state!==e.to_state?esc(e.from_state)+' → ':''}<b>${esc(e.to_state)}</b><small>${esc(e.at.replace('T',' '))}${e.detail?' · '+esc(e.detail).slice(0,160):''}</small></div>`).join('')}</div></div>`;
+  ED_BATCH=l.batch||null;el.hidden=false;
 }
-async function override(id,v){await fetch(`/api/lead/${id}/override`,{method:'POST',body:JSON.stringify({db:DB,verdict:v})});openLead(id);load()}
+let ED_BATCH=null;
+function edBatch(b){ED_BATCH=ED_BATCH===b?null:b;['Morning','Evening'].forEach(x=>document.getElementById('ed-b-'+x).classList.toggle('on',ED_BATCH===x))}
+async function saveEdit(id){
+  const v=x=>document.getElementById(x).value;
+  const r=await fetch(`/api/lead/${id}/edit`,{method:'POST',body:JSON.stringify({db:DB,note:v('ed-note'),name:v('ed-name'),remarks:v('ed-remarks'),batch:ED_BATCH,next_on:v('ed-next')})}).then(r=>r.json());
+  if(r.error){document.getElementById('ed-out').textContent=r.error;return}
+  await load();openLead(id,r.changed.length?'Saved.':'Nothing changed.')}
+async function override(id,v){await fetch(`/api/lead/${id}/override`,{method:'POST',body:JSON.stringify({db:DB,verdict:v})});await load();openLead(id)}
 async function paste(){
   const t=document.getElementById('paste').value; if(!t.trim())return;
   const r=await fetch('/api/leads',{method:'POST',body:JSON.stringify({text:t})}).then(r=>r.json());

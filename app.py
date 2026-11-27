@@ -135,7 +135,8 @@ def today():
             " from leads where state in (%s) order by inquiry_at" % ",".join("?" * (len(TO_CALL) + len(FOLLOW))),
             (*TO_CALL, *FOLLOW))]
     due = lambda r: not r["next_action_at"] or r["next_action_at"] <= end
-    to_call = [r for r in rows if r["state"] in TO_CALL and r["attempts"] == 0]
+    # a lead you moved back to "To call" by hand shows up again even if it was called before
+    to_call = [r for r in rows if r["state"] in TO_CALL and (r["attempts"] == 0 or r["state"] == "ready_to_call")]
     follow = [r for r in rows if r["state"] in FOLLOW and r["verdict"] == "purple" and due(r)]
     return {"to_call": to_call, "follow_up": follow, "now": db.now()[:16]}
 
@@ -185,9 +186,69 @@ def record_call(lid, remarks, verdict, batch=None):
 def override(which, lid, verdict):
     with db.conn(DBS[which]) as c:
         cur = c.execute("select state, verdict from leads where id=?", (lid,)).fetchone()
-        c.execute("update leads set human_verdict=?, verdict=?, updated_at=? where id=?", (verdict, verdict, db.now(), lid))
-        db.log(c, lid, "you (override)", cur["state"], cur["state"], {"verdict": {"from": cur["verdict"], "to": verdict}})
+        to = verdict if cur["state"] in ("graded", *GRADES) and verdict in GRADES else cur["state"]
+        c.execute("update leads set human_verdict=?, verdict=?, state=?, updated_at=? where id=?", (verdict, verdict, to, db.now(), lid))
+        db.log(c, lid, "you (override)", cur["state"], to, {"verdict": {"from": cur["verdict"], "to": verdict}})
     return {"ok": True}
+
+# Moving a card by hand: the column she drops it in, mapped to a state. This is her override of the
+# state machine, so it skips TRANSITIONS but is written to the events log like every other change.
+MOVE_TO = {"New": "new", "To call": "ready_to_call", "Did not pick": "dnp", "Graded": None,
+           "Follow-up": "follow_up", "Registered": "registered", "Closed": "closed"}
+GRADES = ("purple", "yellow", "blue", "low")
+
+def _at10(days):
+    return (dt.datetime.now() + dt.timedelta(days=days)).replace(hour=10, minute=0, second=0).isoformat(timespec="seconds")
+
+def move_lead(which, lid, column, follow_on=None):
+    if column not in MOVE_TO:
+        raise ValueError(f"unknown column {column}")
+    with db.conn(DBS[which]) as c:
+        l = c.execute("select * from leads where id=?", (lid,)).fetchone()
+        to, nxt = MOVE_TO[column], l["next_action_at"]
+        if column == "Graded":
+            to = l["verdict"] if l["verdict"] in GRADES else "graded"
+        if to == "follow_up":
+            nxt = (follow_on + "T10:00:00") if follow_on else _at10(config.FOLLOW_UP_DAYS.get(l["verdict"] or "", 2))
+        elif to == "dnp":
+            nxt = _at10(1)
+        elif to in ("new", "ready_to_call"):
+            nxt = db.now()
+        elif to in db.TERMINAL:
+            nxt = None
+        verdict = "purple" if to == "registered" and not l["verdict"] else l["verdict"]
+        c.execute("update leads set state=?, next_action_at=?, verdict=?, updated_at=? where id=?",
+                  (to, nxt, verdict, db.now(), lid))
+        db.log(c, lid, "you (moved)", l["state"], to, {"column": column, **({"next": nxt[:10]} if nxt and to == "follow_up" else {})})
+    return {"state": to}
+
+def edit_lead(which, lid, body):
+    """Update a card with the latest: a new dated note on top, or fixes to name, remarks, batch, follow-up date."""
+    with db.conn(DBS[which]) as c:
+        l = c.execute("select * from leads where id=?", (lid,)).fetchone()
+        changes = {}
+        if "name" in body and (body["name"] or "").strip() != (l["name"] or ""):
+            changes["name"] = body["name"].strip()
+            changes["name_key"] = db.name_key(changes["name"])
+        remarks = l["call_remarks"] or ""
+        if "remarks" in body and (body["remarks"] or "").strip() != remarks:
+            remarks = changes["call_remarks"] = body["remarks"].strip()
+        if (body.get("note") or "").strip():
+            note = f"{body['note'].strip()} || {stamp()}"
+            changes["call_remarks"] = note + (" ----- " + remarks if remarks else "")
+        if "batch" in body and (body["batch"] or None) != l["batch"]:
+            changes["batch"] = body["batch"] or None
+        if body.get("next_on") and (l["next_action_at"] or "")[:10] != body["next_on"]:
+            changes["next_action_at"] = body["next_on"] + "T10:00:00"
+        if not changes:
+            return {"ok": True, "changed": []}
+        changes["updated_at"] = db.now()
+        c.execute("update leads set %s where id=?" % ", ".join(f"{k}=?" for k in changes), (*changes.values(), lid))
+        shown = {k: v for k, v in changes.items() if k not in ("name_key", "updated_at")}
+        if "call_remarks" in shown:
+            shown["call_remarks"] = (body.get("note") or "").strip() or "remarks edited"
+        db.log(c, lid, "you (edited)", l["state"], l["state"], shown)
+    return {"ok": True, "changed": [k for k in shown]}
 
 def start_replay(speed):
     if REPLAY["proc"] and REPLAY["proc"].poll() is None:
@@ -249,6 +310,15 @@ class H(BaseHTTPRequestHandler):
             try:
                 return self.send(record_call(int(m.group(1)), body.get("remarks", ""), body["verdict"], body.get("batch")))
             except ValueError as e:
+                return self.send({"error": str(e)}, 400)
+        m = re.fullmatch(r"/api/lead/(\d+)/(move|edit)", u.path)
+        if m:
+            which = body.get("db") if body.get("db") in DBS else "live"
+            try:
+                if m.group(2) == "move":
+                    return self.send(move_lead(which, int(m.group(1)), body["column"], body.get("follow_on")))
+                return self.send(edit_lead(which, int(m.group(1)), body))
+            except (ValueError, KeyError) as e:
                 return self.send({"error": str(e)}, 400)
         if u.path == "/api/replay":
             return self.send(start_replay(float(body.get("speed", 0.08))))
