@@ -103,13 +103,17 @@ def fetch_whatsapp():
         found = wa_desktop.new_inquiries(since, config.get("WA_STORE"))
     except wa_desktop.FetchError as e:
         return {"error": str(e)}
-    added, known = [], 0
+    added, known, named = [], 0, 0
     for f in found:
         if not f["phone"]:
             f["phone"] = "lid:" + f["lid"].split("@")[0]
         with db.conn() as c:
-            if c.execute("select 1 from leads where phone=?", (db.norm_phone(f["phone"]),)).fetchone():
+            row = c.execute("select id, name from leads where phone=?", (db.norm_phone(f["phone"]),)).fetchone()
+            if row:
                 known += 1
+                if f["name"] and not (row["name"] or "").strip():  # fill names missing from earlier fetches
+                    c.execute("update leads set name=?, name_key=? where id=?", (f["name"], db.name_key(f["name"]), row["id"]))
+                    named += 1
                 continue
         lid, _ = db.add_lead(f["name"], f["phone"], f["message"], inquiry_at=f["at"], agent="whatsapp fetch")
         if f.get("ad_ref"):
@@ -117,7 +121,7 @@ def fetch_whatsapp():
                 c.execute("update leads set ad_ref=? where id=?", (f["ad_ref"], lid))
         _enqueue(lid, "whatsapp fetch")
         added.append({"id": lid, "name": f["name"], "state": db.get(lid)["state"]})
-    return {"added": added, "already_known": known, "checked": len(found)}
+    return {"added": added, "already_known": known, "named": named, "checked": len(found)}
 
 # "To call" = never called yet. DNPs wait for a later round; yellows aren't followed up from Today.
 TO_CALL = ("new", "screened", "needs_review", "ready_to_call")

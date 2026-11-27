@@ -280,7 +280,7 @@ async function save(id,verdict){
 async function fetchWA(){
   const b=document.getElementById('fetchBtn'),o=document.getElementById('fetchOut');b.disabled=true;o.textContent='Reading WhatsApp…';
   const r=await fetch('/api/fetch',{method:'POST',body:'{}'}).then(r=>r.json()).catch(()=>({error:'The app is not running.'}));
-  b.disabled=false;o.textContent=r.error?r.error:`${r.added.length} new lead${r.added.length===1?'':'s'} · ${r.already_known} already known`;
+  b.disabled=false;o.textContent=r.error?r.error:`${r.added.length} new lead${r.added.length===1?'':'s'} · ${r.already_known} already known`+(r.named?` · ${r.named} names filled in`:'');
   if(VIEW==='today')loadToday();load();
 }
 const KIND={budget:'Budget',creative:'Creative',ops:'Calling'};

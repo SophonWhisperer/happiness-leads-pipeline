@@ -81,6 +81,46 @@ def lid_map(store):
             shutil.rmtree(snap.parent, ignore_errors=True)
     return best, where
 
+def name_map(store):
+    """Chats with people you haven't saved often have no name on the chat itself. WhatsApp keeps
+    their profile name ("push name") and your saved contact names in other tables. Find every table
+    that pairs an id column (…@lid, …@s.whatsapp.net or a phone number) with a *NAME* column.
+    Returns {key: name} where key is the raw id, plus its bare phone digits."""
+    names = {}
+    for f in sorted(Path(store).parent.glob("*.sqlite")):
+        try:
+            snap = _copy(f)
+        except FetchError:
+            continue
+        try:
+            c = sqlite3.connect(snap)
+            for (t,) in c.execute("select name from sqlite_master where type='table'"):
+                cols = [r[1] for r in c.execute(f'pragma table_info("{t}")')]
+                name_cols = [x for x in cols if "NAME" in x.upper() and "FILE" not in x.upper() and "USER" not in x.upper()]
+                if not name_cols:
+                    continue
+                rows = c.execute(f'select * from "{t}" limit 50000').fetchall()
+                idx = {x: i for i, x in enumerate(cols)}
+                id_cols = [x for x in cols if x not in name_cols and sum(
+                    1 for r in rows[:500] if str(r[idx[x]] or "").endswith(("@lid", "@s.whatsapp.net")) or _phone_of(r[idx[x]])) >= 3]
+                # Push names (what people call themselves) beat other name columns; saved contact names beat both.
+                rank = lambda x: 0 if "FULL" in x.upper() or "GIVEN" in x.upper() else 1 if "PUSH" in x.upper() else 2
+                for nc in sorted(name_cols, key=rank, reverse=True):
+                    for ic in id_cols:
+                        for r in rows:
+                            key, nm = r[idx[ic]], r[idx[nc]]
+                            if key and isinstance(nm, str) and nm.strip():
+                                names[str(key)] = nm.strip()
+                                ph = _phone_of(key)
+                                if ph:
+                                    names[ph] = nm.strip()
+            c.close()
+        except sqlite3.Error:
+            pass
+        finally:
+            shutil.rmtree(snap.parent, ignore_errors=True)
+    return names
+
 def ad_context(c, message_pk):
     """Click-to-WhatsApp chats open with a preview of the ad (headline, link). WhatsApp keeps that
     preview as a data item on the first message. Returns its text, or None."""
@@ -104,6 +144,7 @@ def new_inquiries(since, store_path=None, first_hour_msgs=3):
     """Return [{name, phone, message, at}] for chats started by the other person after `since`."""
     store = find_store(store_path)
     lids, _ = lid_map(store)
+    names = name_map(store)
     snap = _copy(store)
     c = sqlite3.connect(snap)
     c.row_factory = sqlite3.Row
@@ -130,7 +171,8 @@ def new_inquiries(since, store_path=None, first_hour_msgs=3):
             ad_ref = ad_context(c, msgs[0]["pk"])
             jid = ch["jid"]
             phone = lids.get(jid) if jid.endswith("@lid") else jid.split("@")[0]
-            out.append({"name": ch["name"] or "", "phone": phone or "", "lid": jid if jid.endswith("@lid") else None,
+            name = ch["name"] or names.get(jid) or names.get(jid.split("@")[0]) or (names.get(phone) if phone else None) or ""
+            out.append({"name": name, "phone": phone or "", "lid": jid if jid.endswith("@lid") else None,
                         "message": " / ".join(texts), "ad_ref": ad_ref, "at": to_dt(first).isoformat(timespec="minutes")})
         return sorted(out, key=lambda x: x["at"])
     finally:

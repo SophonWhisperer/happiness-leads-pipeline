@@ -41,6 +41,9 @@ if "ZWAMESSAGEDATAITEM" in tables:
 print("other WhatsApp data files:", [f.name for f in Path(store).parent.glob("*.sqlite")])
 m, where = w.lid_map(store)
 print("privacy id -> phone lookup:", where or "NOT FOUND", "| ids resolved:", len(m))
+names = w.name_map(store)
+print("names found in WhatsApp's files:", len(names))
 found = w.new_inquiries(dt.datetime(2026, 11, 15).astimezone(), config.get("WA_STORE"))
-print("fetch would see:", len(found), "chats |", sum(1 for f in found if f["phone"]), "with phone numbers")
+print("fetch would see:", len(found), "chats |", sum(1 for f in found if f["phone"]), "with phone numbers |",
+      sum(1 for f in found if f["name"]), "with names")
 print("\nPaste everything above to Claude.")
