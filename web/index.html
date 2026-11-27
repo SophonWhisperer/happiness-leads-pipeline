@@ -68,8 +68,16 @@ textarea{width:100%;min-height:90px;border:1px solid var(--line);border-radius:8
 .row{display:flex;flex-wrap:wrap;gap:6px}
 .out{font-size:12px;color:var(--muted)}
 .empty{color:var(--muted);font-size:12px;padding:6px}
+.boardwrap{display:grid;gap:10px;min-width:0;align-content:start}
+.search{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.search input{flex:1;min-width:0;max-width:420px;border:1px solid var(--line);border-radius:8px;padding:8px 10px;font:14px var(--body);background:var(--surface);color:var(--fg)}
+.search input:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 .adsv{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:16px;padding:0 20px 24px;align-items:start}
-@media (max-width:980px){.adsv{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:980px){.boardwrap{display:grid;gap:10px;min-width:0;align-content:start}
+.search{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.search input{flex:1;min-width:0;max-width:420px;border:1px solid var(--line);border-radius:8px;padding:8px 10px;font:14px var(--body);background:var(--surface);color:var(--fg)}
+.search input:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.adsv{grid-template-columns:minmax(0,1fr)}}
 .adsmain{display:grid;gap:14px;min-width:0}
 .note{background:var(--yellow);color:var(--yellow-ink);border-radius:8px;padding:8px 12px;font-size:13px}
 .tiles{display:flex;flex-wrap:wrap;gap:8px 28px}
@@ -155,7 +163,11 @@ textarea{width:100%;min-height:90px;border:1px solid var(--line);border-radius:8
     <p class="hint">Suggestions only. Nothing changes in Ads Manager unless you do it.</p></aside>
 </section>
 <main id="boardView" hidden>
-  <div class="board" id="board"></div>
+  <div class="boardwrap">
+    <div class="search"><input id="q" type="search" inputmode="tel" placeholder="Search by number or name, e.g. 76196 or 7619667590" oninput="load()" autocomplete="off">
+      <span class="out" id="qOut"></span></div>
+    <div class="board" id="board"></div>
+  </div>
   <aside>
     <div class="panel" id="addPanel">
       <h3>Add today's inquiries</h3>
@@ -196,6 +208,11 @@ async function load(){
     ['Ad spend',rupee(m.spend)],['Per lead',rupee(m.cost_per_lead)],['Per purple lead',rupee(m.cost_per_purple),1],['Per registration',rupee(m.cost_per_registration)]
   ].map(([k,v,key])=>`<div class="metric ${key?'key':''}"><b>${v}</b><span>${k}</span></div>`).join('');
   if(VIEW==='today'||VIEW==='ads')return;
+  const q=(document.getElementById('q').value||'').trim().toLowerCase(), qd=q.replace(/\D/g,'');
+  const hit=l=>!q||(qd.length>=3&&(l.phone||'').replace(/\D/g,'').includes(qd.replace(/^91(?=\d{10}$)/,'')))||(!qd&&(l.name||'').toLowerCase().includes(q));
+  if(q)r.columns=r.columns.map(c=>({...c,leads:c.leads.filter(hit)}));
+  const nHits=r.columns.reduce((a,c)=>a+c.leads.length,0);
+  document.getElementById('qOut').textContent=q?(nHits?`${nHits} match${nHits===1?'':'es'}`:'No lead with that number'):'';
   document.getElementById('board').innerHTML=r.columns.map(c=>`<section class="col"><h2>${c.title}<span>${c.leads.length}</span></h2>${
     c.leads.length?c.leads.slice(0,60).map(l=>`<button class="card v-${vkey(l)}" onclick="openLead(${l.id})">
       <span class="n">${esc(l.name||'+91 '+l.phone)}</span>
