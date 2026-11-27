@@ -114,8 +114,9 @@ def fetch_whatsapp():
         added.append({"id": lid, "name": f["name"], "state": db.get(lid)["state"]})
     return {"added": added, "already_known": known, "checked": len(found)}
 
-TO_CALL = ("new", "screened", "needs_review", "ready_to_call", "dnp")
-FOLLOW = ("follow_up", "purple", "yellow", "blue")
+# "To call" = never called yet. DNPs wait for a later round; yellows aren't followed up from Today.
+TO_CALL = ("new", "screened", "needs_review", "ready_to_call")
+FOLLOW = ("follow_up", "purple")
 
 def today():
     end = dt.datetime.now().replace(hour=23, minute=59).isoformat(timespec="seconds")
@@ -125,11 +126,8 @@ def today():
             " from leads where state in (%s) order by inquiry_at" % ",".join("?" * (len(TO_CALL) + len(FOLLOW))),
             (*TO_CALL, *FOLLOW))]
     due = lambda r: not r["next_action_at"] or r["next_action_at"] <= end
-    to_call = [r for r in rows if r["state"] in TO_CALL and (r["state"] != "dnp" or due(r))]
-    to_call.sort(key=lambda r: (r["state"] == "dnp", r["inquiry_at"] or ""))  # fresh inquiries before DNP retries
-    rank = {"purple": 0, "blue": 1, "yellow": 2}
-    follow = sorted([r for r in rows if r["state"] in FOLLOW and due(r)],
-                    key=lambda r: (rank.get(r["verdict"], 3), r["inquiry_at"] or ""))
+    to_call = [r for r in rows if r["state"] in TO_CALL and r["attempts"] == 0]
+    follow = [r for r in rows if r["state"] in FOLLOW and r["verdict"] == "purple" and due(r)]
     return {"to_call": to_call, "follow_up": follow, "now": db.now()[:16]}
 
 def stamp():
