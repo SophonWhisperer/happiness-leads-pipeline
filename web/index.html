@@ -68,21 +68,49 @@ textarea{width:100%;min-height:90px;border:1px solid var(--line);border-radius:8
 .row{display:flex;flex-wrap:wrap;gap:6px}
 .out{font-size:12px;color:var(--muted)}
 .empty{color:var(--muted);font-size:12px;padding:6px}
+.today{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:20px;padding:0 20px 24px;align-items:start}
+.tcol h2{font:600 17px var(--display);margin:0}.tcol h2 span{color:var(--muted);font-variant-numeric:tabular-nums}
+.tcol>.hint{margin:2px 0 10px}
+.tlist{display:grid;gap:10px}
+.lead{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:12px 14px;display:grid;gap:7px}
+.lead.done{opacity:.6;padding:8px 14px}
+.lhead{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:baseline}
+.phone{font-variant-numeric:tabular-nums;color:var(--accent);font-weight:600;text-decoration:none}
+.meta{font-size:12px;color:var(--muted)}
+.q{font-style:italic}
+.prev{font-size:12px;color:var(--muted);border-left:2px solid var(--line);padding-left:8px}
+.lead textarea{min-height:54px}
+.seg.small button{padding:4px 12px;font-size:12px}
+.vb{border:1px solid var(--line);background:var(--surface);color:var(--fg);border-radius:7px;padding:5px 11px;font:500 12px var(--body);cursor:pointer}
+.vb:hover{border-color:var(--accent)}
+.vb-purple{background:var(--purple);color:var(--purple-ink);border-color:transparent}
+.vb-yellow{background:var(--yellow);color:var(--yellow-ink);border-color:transparent}
+.vb-blue{background:var(--blue);color:var(--blue-ink);border-color:transparent}
+.vb-registered{background:var(--green);color:var(--green-ink);border-color:transparent}
+.vb.ghost{color:var(--muted)}
+.btn:disabled{opacity:.6;cursor:wait}
 </style>
 </head>
 <body>
 <header>
   <div><h1>Lead Pipeline</h1><div class="sub">Art of Living · Happiness Program Dec 3-6</div></div>
   <div class="seg" role="tablist">
-    <button id="tab-live" class="on" onclick="setDb('live')">Your leads</button>
+    <button id="tab-today" class="on" onclick="setView('today')">Today</button>
+    <button id="tab-live" onclick="setDb('live')">All leads</button>
     <button id="tab-replay" onclick="setDb('replay')">Replay</button>
   </div>
   <div class="spacer"></div>
   <div class="clock" id="clock"></div>
+  <span class="out" id="fetchOut"></span>
+  <button class="btn" id="fetchBtn" onclick="fetchWA()">Fetch new leads</button>
   <button class="btn" id="replayBtn" onclick="startReplay()" hidden>Run replay</button>
 </header>
 <section class="metrics" id="metrics"></section>
-<main>
+<section id="todayView" class="today">
+  <div class="tcol"><h2>To call <span id="nCall"></span></h2><p class="hint">New inquiries and yesterday's DNPs, oldest first.</p><div id="toCall" class="tlist"></div></div>
+  <div class="tcol"><h2>Follow up today <span id="nFollow"></span></h2><p class="hint">Purple after 2 days, yellow and blue after 3. Purple first.</p><div id="toFollow" class="tlist"></div></div>
+</section>
+<main id="boardView" hidden>
   <div class="board" id="board"></div>
   <aside>
     <div class="panel" id="addPanel">
@@ -104,7 +132,12 @@ const AGENT={intake:'Intake',triage:'Triage',caller:'Caller',grader:'Grader',fol
 function vkey(l){return l.state==='registered'?'registered':(l.verdict||'')}
 function chip(k){return k&&COLOUR[k]?`<span class="chip ${k}">${COLOUR[k]}</span>`:''}
 function rupee(n){return n==null?'–':'₹'+n.toLocaleString('en-IN')}
-function setDb(d){DB=d;document.getElementById('tab-live').classList.toggle('on',d==='live');
+let VIEW='today';
+function setView(v){VIEW=v;['today','live','replay'].forEach(x=>document.getElementById('tab-'+x).classList.toggle('on',x===v));
+  document.getElementById('todayView').hidden=v!=='today';document.getElementById('boardView').hidden=v==='today';
+  document.getElementById('fetchBtn').hidden=v==='replay';document.getElementById('replayBtn').hidden=v!=='replay';
+  if(v==='today'){DB='live';loadToday()} load()}
+function setDb(d){DB=d;setView(d);return;document.getElementById('tab-live').classList.toggle('on',d==='live');
   document.getElementById('tab-replay').classList.toggle('on',d==='replay');
   document.getElementById('replayBtn').hidden=d!=='replay';document.getElementById('addPanel').hidden=d!=='live';load()}
 async function load(){
@@ -117,6 +150,7 @@ async function load(){
     ['Leads',m.leads],['Called',m.called],['Purple',m.purple],['Registered',m.registered],
     ['Ad spend',rupee(m.spend)],['Per lead',rupee(m.cost_per_lead)],['Per purple lead',rupee(m.cost_per_purple),1],['Per registration',rupee(m.cost_per_registration)]
   ].map(([k,v,key])=>`<div class="metric ${key?'key':''}"><b>${v}</b><span>${k}</span></div>`).join('');
+  if(VIEW==='today')return;
   document.getElementById('board').innerHTML=r.columns.map(c=>`<section class="col"><h2>${c.title}<span>${c.leads.length}</span></h2>${
     c.leads.length?c.leads.slice(0,60).map(l=>`<button class="card v-${vkey(l)}" onclick="openLead(${l.id})">
       <span class="n">${esc(l.name||'+91 '+l.phone)}</span>
@@ -151,7 +185,45 @@ async function paste(){
   if(r.added.length)document.getElementById('paste').value='';load()}
 async function startReplay(){await fetch('/api/replay',{method:'POST',body:JSON.stringify({speed:0.08})});setTimeout(load,500)}
 const drawer=document.getElementById('drawer');
-load();loadGrader();timer=setInterval(load,1500);
+const VERDICTS=[['purple','Purple'],['yellow','Yellow'],['blue','Blue'],['low','Unqualified'],['spam','Spam'],['dnp','DNP']];
+function ago(t){if(!t)return'';const d=new Date(t),h=Math.round((Date.now()-d)/36e5);return h<24?`${h}h ago`:`${Math.round(h/24)}d ago`}
+function row(l,follow){
+  const prev=l.call_remarks?`<div class="prev"><small class="hint">Earlier</small> ${esc(l.call_remarks)}</div>`:'';
+  const vs=follow?[...VERDICTS,['registered','Registered']]:VERDICTS;
+  return `<article class="lead" id="lead-${l.id}">
+    <div class="lhead"><div><b>${esc(l.name||'Unnamed')}</b> ${l.state==='dnp'?'':chip(vkey(l))} ${l.state==='dnp'?`<span class="chip">DNP ×${l.attempts}</span>`:''}</div>
+      <a class="phone" href="tel:+91${esc(l.phone)}">+91 ${esc(l.phone.replace(/(\d{5})(\d{5})/,'$1 $2'))}</a></div>
+    <div class="meta">Asked ${esc((l.inquiry_at||'').replace('T',' '))} · ${ago(l.inquiry_at)}</div>
+    ${l.ad_message?`<div class="q">“${esc(l.ad_message)}”</div>`:''}${prev}
+    <textarea id="rm-${l.id}" placeholder="Call remarks, e.g. Will do - morning batch"></textarea>
+    <div class="row"><span class="seg small"><button id="b-${l.id}-Morning" onclick="pickBatch(${l.id},'Morning')">Morning</button><button id="b-${l.id}-Evening" onclick="pickBatch(${l.id},'Evening')">Evening</button></span></div>
+    <div class="row">${vs.map(([v,t])=>`<button class="vb vb-${v}" onclick="save(${l.id},'${v}')">${t}</button>`).join('')}
+      <button class="vb ghost" onclick="save(${l.id},'not_lead')">Not a lead</button></div>
+    <div class="out" id="st-${l.id}"></div></article>`}
+const BATCH={};
+function pickBatch(id,b){BATCH[id]=BATCH[id]===b?null:b;['Morning','Evening'].forEach(x=>document.getElementById(`b-${id}-${x}`).classList.toggle('on',BATCH[id]===x))}
+async function loadToday(){
+  const t=await fetch('/api/today').then(r=>r.json());
+  document.getElementById('nCall').textContent=t.to_call.length;document.getElementById('nFollow').textContent=t.follow_up.length;
+  document.getElementById('toCall').innerHTML=t.to_call.map(l=>row(l,false)).join('')||'<div class="empty">Everyone has been called. Press Fetch new leads.</div>';
+  document.getElementById('toFollow').innerHTML=t.follow_up.map(l=>row(l,true)).join('')||'<div class="empty">No follow-ups due today.</div>';
+}
+async function save(id,verdict){
+  const remarks=document.getElementById('rm-'+id).value;
+  if(!remarks.trim()&&!['dnp','not_lead','registered'].includes(verdict)){document.getElementById('st-'+id).textContent='Add a remark first, in your usual style.';return}
+  const r=await fetch(`/api/lead/${id}/call`,{method:'POST',body:JSON.stringify({remarks,verdict,batch:BATCH[id]})}).then(r=>r.json());
+  if(r.error){document.getElementById('st-'+id).textContent=r.error;return}
+  const el=document.getElementById('lead-'+id);el.classList.add('done');
+  el.innerHTML=`<div class="meta">Saved: ${esc(COLOUR[verdict]||verdict.replace('_',' '))}${r.state==='follow_up'?' · follow-up scheduled':''}${r.state==='dnp'?' · back on the list tomorrow':''}</div>`;
+  load();
+}
+async function fetchWA(){
+  const b=document.getElementById('fetchBtn'),o=document.getElementById('fetchOut');b.disabled=true;o.textContent='Reading WhatsApp…';
+  const r=await fetch('/api/fetch',{method:'POST',body:'{}'}).then(r=>r.json()).catch(()=>({error:'The app is not running.'}));
+  b.disabled=false;o.textContent=r.error?r.error:`${r.added.length} new lead${r.added.length===1?'':'s'} · ${r.already_known} already known`;
+  if(VIEW==='today')loadToday();load();
+}
+setView('today');loadGrader();timer=setInterval(load,1500);
 </script>
 </body>
 </html>

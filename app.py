@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 from swarm import config, db
 from swarm.agents import triage
+from swarm import wa_desktop
 
 DBS = {"live": str(ROOT / "data" / "leads.db"), "replay": str(ROOT / "data" / "replay.db")}
 config.DB_PATH = DBS["live"]
@@ -84,15 +85,95 @@ def paste_leads(text):
         name, msg = (parts[0] if parts else ""), " / ".join(parts[1:])
         lid, new = db.add_lead(name, m.group(2), msg, agent="you (pasted)")
         if new:
-            lead = db.get(lid)
-            triage.run(lead)  # duplicate check
-            lead = db.get(lid)
-            if lead["state"] == "screened":
-                db.move(lid, "ready_to_call", "orchestrator", {"waiting": "AI caller not connected yet"})
+            _enqueue(lid, "you (pasted)")
             added.append({"id": lid, "name": name, "state": db.get(lid)["state"]})
         else:
             skipped.append(f"{name or m.group(2)}: already in your leads")
     return {"added": added, "skipped": skipped}
+
+def _enqueue(lid, agent):
+    """New lead -> duplicate check -> waiting for a call today."""
+    triage.run(db.get(lid))
+    if db.get(lid)["state"] == "screened":
+        db.move(lid, "ready_to_call", "orchestrator", next_action_at=db.now())
+
+def fetch_whatsapp():
+    since = dt.datetime.fromisoformat(config.get("FETCH_SINCE", "2026-11-15")).astimezone()
+    try:
+        found = wa_desktop.new_inquiries(since, config.get("WA_STORE"))
+    except wa_desktop.FetchError as e:
+        return {"error": str(e)}
+    added, known = [], 0
+    for f in found:
+        with db.conn() as c:
+            if c.execute("select 1 from leads where phone=?", (db.norm_phone(f["phone"]),)).fetchone():
+                known += 1
+                continue
+        lid, _ = db.add_lead(f["name"], f["phone"], f["message"], inquiry_at=f["at"], agent="whatsapp fetch")
+        _enqueue(lid, "whatsapp fetch")
+        added.append({"id": lid, "name": f["name"], "state": db.get(lid)["state"]})
+    return {"added": added, "already_known": known, "checked": len(found)}
+
+TO_CALL = ("new", "screened", "needs_review", "ready_to_call", "dnp")
+FOLLOW = ("follow_up", "purple", "yellow", "blue")
+
+def today():
+    end = dt.datetime.now().replace(hour=23, minute=59).isoformat(timespec="seconds")
+    with db.conn() as c:
+        rows = [dict(r) for r in c.execute(
+            "select id,name,phone,state,verdict,call_remarks,batch,inquiry_at,ad_message,attempts,next_action_at"
+            " from leads where state in (%s) order by inquiry_at" % ",".join("?" * (len(TO_CALL) + len(FOLLOW))),
+            (*TO_CALL, *FOLLOW))]
+    due = lambda r: not r["next_action_at"] or r["next_action_at"] <= end
+    to_call = [r for r in rows if r["state"] in TO_CALL and (r["state"] != "dnp" or due(r))]
+    to_call.sort(key=lambda r: (r["state"] == "dnp", r["inquiry_at"] or ""))  # fresh inquiries before DNP retries
+    rank = {"purple": 0, "blue": 1, "yellow": 2}
+    follow = sorted([r for r in rows if r["state"] in FOLLOW and due(r)],
+                    key=lambda r: (rank.get(r["verdict"], 3), r["inquiry_at"] or ""))
+    return {"to_call": to_call, "follow_up": follow, "now": db.now()[:16]}
+
+def stamp():
+    n = dt.datetime.now()
+    return n.strftime("%b %-d %-I:%M%p").replace("AM", "am").replace("PM", "pm")
+
+def record_call(lid, remarks, verdict, batch=None):
+    """Aparna logs a call she made. Same state machine and audit log as the AI caller will use."""
+    me = "you"
+    lead = db.get(lid)
+    note = f"{(remarks or '').strip()} || {stamp()}" if verdict != "dnp" else f"DNP {stamp()}" + (f" {remarks.strip()}" if remarks and remarks.strip() else "")
+    merged = note + (" ----- " + lead["call_remarks"] if lead["call_remarks"] else "")
+    if verdict == "registered":
+        db.move(lid, "registered", me, {"remarks": note}, call_remarks=merged, verdict="purple")
+        return {"state": "registered"}
+    if verdict == "not_lead":
+        if lead["state"] in ("new", "needs_review"):
+            db.move(lid, "spam", me, {"why": "not a lead"}, call_remarks=merged)
+        else:
+            with db.conn() as c:
+                c.execute("update leads set state='closed', call_remarks=? where id=?", (merged, lid))
+                db.log(c, lid, me, lead["state"], "closed", {"why": "not a lead"})
+        return {"state": "closed"}
+    if lead["state"] in ("new", "needs_review"):
+        db.move(lid, "screened", me)
+    if db.get(lid)["state"] == "screened":
+        db.move(lid, "ready_to_call", me)
+    if db.get(lid)["state"] in ("purple", "yellow", "blue"):
+        db.move(lid, "follow_up", me)
+    db.move(lid, "calling", me, {"by": "Aparna"}, attempts=db.get(lid)["attempts"] + 1)
+    if verdict == "dnp":
+        nxt = (dt.datetime.now() + dt.timedelta(days=1)).replace(hour=10, minute=0).isoformat(timespec="seconds")
+        db.move(lid, "dnp", me, {"remarks": note}, call_remarks=merged, next_action_at=nxt)
+        return {"state": "dnp"}
+    db.move(lid, "graded", me, {"remarks": note}, call_remarks=merged, verdict=verdict,
+            human_verdict=verdict, batch=batch or lead["batch"])
+    db.move(lid, verdict, me)
+    if verdict in ("purple", "yellow", "blue"):
+        days = config.FOLLOW_UP_DAYS[verdict]
+        nxt = (dt.datetime.now() + dt.timedelta(days=days)).replace(hour=10, minute=0).isoformat(timespec="seconds")
+        db.move(lid, "follow_up", "orchestrator", {"follow_up_in_days": days}, next_action_at=nxt)
+    elif verdict in ("low", "repeater"):
+        db.move(lid, "closed", "orchestrator")
+    return {"state": db.get(lid)["state"]}
 
 def override(which, lid, verdict):
     with db.conn(DBS[which]) as c:
@@ -132,6 +213,8 @@ class H(BaseHTTPRequestHandler):
         m = re.fullmatch(r"/api/lead/(\d+)", u.path)
         if m:
             return self.send(lead_detail(which, int(m.group(1))))
+        if u.path == "/api/today":
+            return self.send(today())
         if u.path == "/api/grader":
             f = ROOT / "data" / "grader_eval.json"
             return self.send(json.loads(f.read_text()) if f.exists() else {})
@@ -143,6 +226,14 @@ class H(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(n) or b"{}")
         if u.path == "/api/leads":
             return self.send(paste_leads(body.get("text", "")))
+        if u.path == "/api/fetch":
+            return self.send(fetch_whatsapp())
+        m = re.fullmatch(r"/api/lead/(\d+)/call", u.path)
+        if m:
+            try:
+                return self.send(record_call(int(m.group(1)), body.get("remarks", ""), body["verdict"], body.get("batch")))
+            except ValueError as e:
+                return self.send({"error": str(e)}, 400)
         if u.path == "/api/replay":
             return self.send(start_replay(float(body.get("speed", 0.08))))
         m = re.fullmatch(r"/api/lead/(\d+)/override", u.path)

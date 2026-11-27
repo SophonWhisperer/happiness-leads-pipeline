@@ -8,9 +8,16 @@ of money, creatives and the warmest leads.
 ./run.sh            # then open http://localhost:8000
 ```
 
-The app has two views:
-- **Your leads**: the real pipeline. Past leads are loaded with their final colour; paste new inquiries in the side panel.
+The app has three views:
+- **Today**: your daily list. "To call" holds new inquiries and DNPs due again; "Follow up today" holds purple leads after 2 days and yellow or blue after 3. Type your remark, tap the verdict, and the lead moves on. Remarks are saved in your usual style ("Will do - morning batch || Nov 27 7:40pm").
+- **All leads**: the real pipeline as a board. Past leads are loaded with their final colour; paste new inquiries in the side panel.
 - **Replay**: the agents re-run two weeks of real inquiries (Nov 15 to 27) on a fast clock, so you can watch leads get called, graded and followed up.
+
+## Fetch new leads from WhatsApp
+
+The **Fetch new leads** button reads the WhatsApp Business app for Mac (`swarm/wa_desktop.py`). The desktop app keeps a synced copy of your chats on disk; the fetcher copies it and picks out one-to-one chats where the other person wrote first, with their first messages and the time. Nothing is sent and your phone isn't touched. Numbers already in your leads are skipped, so you can press it as often as you like.
+
+First time only: install WhatsApp Business from the Mac App Store and link it to the ad number. If macOS blocks the read, turn on Terminal under System Settings → Privacy & Security → Full Disk Access.
 
 ## How it's built
 
@@ -41,6 +48,7 @@ The app has two views:
 - `app.py`, `web/index.html`: the localhost app (standard library server, no framework)
 - `swarm/db.py`: state machine, lead table, event log
 - `swarm/orchestrator.py`: who works on which lead, and when
+- `swarm/wa_desktop.py`: reads new inquiries from WhatsApp on the Mac
 - `swarm/agents/`: triage (dedupe), caller (Bolna or simulated), grader, follow-up
 - `scripts/import_sheet.py`: turns the call sheet's .xlsx export into `data/past_leads.json` (not committed)
 - `scripts/replay.py`, `scripts/eval_grader.py`, `scripts/load_past.py`
