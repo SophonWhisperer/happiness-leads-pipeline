@@ -81,6 +81,11 @@ def lid_map(store):
             shutil.rmtree(snap.parent, ignore_errors=True)
     return best, where
 
+def real_name(n):
+    """WhatsApp shows unsaved contacts as their number ("+91 76196 67590"); that isn't a name."""
+    n = (n or "").strip().strip("\u202a\u202c\u200e\u200f").strip()
+    return n if n and len(re.sub(r"\D", "", n)) < 7 else ""
+
 def name_map(store):
     """Chats with people you haven't saved often have no name on the chat itself. WhatsApp keeps
     their profile name ("push name") and your saved contact names in other tables. Find every table
@@ -109,11 +114,12 @@ def name_map(store):
                     for ic in id_cols:
                         for r in rows:
                             key, nm = r[idx[ic]], r[idx[nc]]
-                            if key and isinstance(nm, str) and nm.strip():
-                                names[str(key)] = nm.strip()
+                            nm = real_name(nm) if isinstance(nm, str) else ""
+                            if key and nm:
+                                names[str(key)] = nm
                                 ph = _phone_of(key)
                                 if ph:
-                                    names[ph] = nm.strip()
+                                    names[ph] = nm
             c.close()
         except sqlite3.Error:
             pass
@@ -171,7 +177,7 @@ def new_inquiries(since, store_path=None, first_hour_msgs=3):
             ad_ref = ad_context(c, msgs[0]["pk"])
             jid = ch["jid"]
             phone = lids.get(jid) if jid.endswith("@lid") else jid.split("@")[0]
-            name = ch["name"] or names.get(jid) or names.get(jid.split("@")[0]) or (names.get(phone) if phone else None) or ""
+            name = real_name(ch["name"]) or names.get(jid) or names.get(jid.split("@")[0]) or (names.get(phone) if phone else None) or ""
             out.append({"name": name, "phone": phone or "", "lid": jid if jid.endswith("@lid") else None,
                         "message": " / ".join(texts), "ad_ref": ad_ref, "at": to_dt(first).isoformat(timespec="minutes")})
         return sorted(out, key=lambda x: x["at"])

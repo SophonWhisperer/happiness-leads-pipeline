@@ -111,7 +111,7 @@ def fetch_whatsapp():
             row = c.execute("select id, name from leads where phone=?", (db.norm_phone(f["phone"]),)).fetchone()
             if row:
                 known += 1
-                if f["name"] and not (row["name"] or "").strip():  # fill names missing from earlier fetches
+                if f["name"] and not wa_desktop.real_name(row["name"]):  # fill names missing (or just a number) from earlier fetches
                     c.execute("update leads set name=?, name_key=? where id=?", (f["name"], db.name_key(f["name"]), row["id"]))
                     named += 1
                 continue
