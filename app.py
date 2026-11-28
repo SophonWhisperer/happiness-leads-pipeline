@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 from swarm import config, db
 from swarm.agents import triage
-from swarm import wa_desktop, meta_ads, ads_analysis, suggest
+from swarm import wa_desktop, meta_ads, ads_analysis, suggest, diagnose
 
 DBS = {"live": str(ROOT / "data" / "leads.db"), "replay": str(ROOT / "data" / "replay.db")}
 config.DB_PATH = DBS["live"]
@@ -296,12 +296,24 @@ class H(BaseHTTPRequestHandler):
             return self.send(lead_detail(which, int(m.group(1))))
         if u.path == "/api/ads":
             if not config.get("META_TOKEN"):
+                exp = meta_ads.find_export()
+                if exp:
+                    try:
+                        meta_ads.import_csv(exp)
+                    except meta_ads.AdsError:
+                        pass
                 ads_analysis.ensure_sample()
             return self.send({**ads_analysis.analyse(), "connected": bool(config.get("META_TOKEN"))})
         if u.path == "/api/suggestions":
             return self.send({"groups": suggest.dnp_suggestions(DBS["live"]), "today": db.now()[:10]})
         if u.path == "/api/today":
             return self.send(today())
+        if u.path == "/api/diagnose":
+            return self.send(diagnose.view(float(q.get("since", 0) or 0)))
+        m = re.fullmatch(r"/api/diagnose/agent/(\w+)", u.path)
+        if m:
+            r = diagnose.CURRENT["run"]
+            return self.send({"out": r.agent_detail(m.group(1)) if r else None})
         if u.path == "/api/grader":
             f = ROOT / "data" / "grader_eval.json"
             return self.send(json.loads(f.read_text()) if f.exists() else {})
@@ -318,6 +330,8 @@ class H(BaseHTTPRequestHandler):
                 return self.send(meta_ads.sync())
             except meta_ads.AdsError as e:
                 return self.send({"error": str(e)})
+        if u.path == "/api/diagnose":
+            return self.send(diagnose.start(DBS["live"], demo=bool(body.get("demo"))))
         if u.path == "/api/fetch":
             return self.send(fetch_whatsapp())
         m = re.fullmatch(r"/api/lead/(\d+)/call", u.path)

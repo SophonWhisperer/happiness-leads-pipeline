@@ -1,0 +1,65 @@
+"""Ads Analyst agent: diagnoses each ad by cost per purple lead (not just cost per message) and turns the
+numbers into a few ranked changes with the steps to make them in Ads Manager. Read-only: it never
+changes a campaign. Numbers come from swarm/ads_analysis.py; Claude (if connected) ranks and explains."""
+from .. import config, llm, ads_analysis, meta_ads
+
+STEPS = {"budget": "Ads Manager → Campaigns → tick the campaign → Edit → Budget.",
+         "creative": "Ads Manager → Ads → tick the ad → toggle it off, or Duplicate it and swap the image or text.",
+         "ops": "No Ads Manager change: this one is about calling."}
+
+def run(path=None, say=lambda *a: None, brief=None, phase="numbers", data=None):
+    if phase == "numbers":
+        if config.get("META_TOKEN"):
+            say("Pulling the latest Meta results per ad per day")
+            try:
+                meta_ads.sync(path=path)
+            except Exception as e:
+                say(f"Meta sync failed, using the last numbers ({str(e)[:60]})")
+        elif meta_ads.find_export():
+            f = meta_ads.find_export()
+            say(f"Reading your Ads Manager export: {f.name}")
+            try:
+                r = meta_ads.import_csv(f, path)
+                say(f"{r['ads']} ads, {r['rows']} ad-days imported")
+            except Exception as e:
+                say(f"Couldn't read the export ({str(e)[:80]})")
+        else:
+            ads_analysis.ensure_sample(path)
+            say("No Meta data yet: using the labelled sample ads")
+        a = ads_analysis.analyse(path)
+        s = a["summary"]
+        say(f"₹{s['spend']:,} spent, {s['leads']} leads, ₹{s['cost_per_purple'] or '–'} per purple lead")
+        for ad in a["ads"][:3]:
+            say(f"{ad['name']}: ₹{ad['cost_per_purple'] or '–'} per purple, click rate {ad['ctr'] or '–'}%, frequency {ad['frequency'] or '–'}")
+        return a
+    a = data
+    recs = [{**r, "steps": STEPS.get(r["kind"], "")} for r in a["recommendations"]]
+    used = False
+    if llm.available():
+        say("Asking Claude to rank the changes, using the Lead Insights brief")
+        table = [{k: ad[k] for k in ("name", "spend", "ctr", "frequency", "leads", "purple", "unqualified", "cost_per_purple", "quality")}
+                 for ad in a["ads"]]
+        try:
+            out = llm.ask_json(
+                "You are a Meta ads analyst for an Art of Living Happiness Program campaign in India. Ads send people to "
+                "WhatsApp; a volunteer calls them and grades them purple (will register), yellow (maybe) or unqualified. "
+                "The goal is more registrations per rupee, so judge ads by cost per purple lead, not cost per message. "
+                "Only recommend; never claim to have changed anything. Use only the numbers given. "
+                "Meta rules: no health claims (no 'cure', 'treat', 'anxiety-free').",
+                f"Summary: {a['summary']}\nAds: {table}\nRule-based suggestions: {[{k: r[k] for k in ('kind', 'title', 'why')} for r in recs]}\n"
+                f"Lead Insights brief: {brief}\n\nReturn {{\"recs\": [3 to 5 items, most valuable first: "
+                f"{{\"kind\": \"budget|creative|targeting|ops\", \"title\": \"short action\", \"why\": \"the numbers behind it\", "
+                f"\"steps\": \"exact clicks in Ads Manager, or what to do\"}}]}}", max_tokens=1500)
+            got = [r for r in out.get("recs", []) if r.get("title")]
+            if got:
+                recs = [{**r, "priority": i + 1} for i, r in enumerate(got)]
+                used = True
+        except Exception as e:
+            say(f"Claude unavailable, using the plain rules ({str(e)[:60]})")
+    for b in (brief or {}).get("for_ads", [])[:1]:
+        if not used and b:
+            recs.append({"kind": "creative", "title": b, "why": "From the Lead Insights brief on your call notes.",
+                         "priority": 3, "steps": STEPS["creative"]})
+    recs = recs[:5]
+    say(f"{len(recs)} ad changes ready")
+    return {"summary": a["summary"], "ads": a["ads"], "recs": recs, "sample": a["summary"]["sample"], "llm": used}
