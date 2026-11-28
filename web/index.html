@@ -53,6 +53,12 @@ aside{display:grid;gap:14px;align-content:start}
 .panel{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px;display:grid;gap:8px}
 .panel h3{font:600 14px var(--display);margin:0}
 .col.drop{outline:2px dashed var(--accent);outline-offset:-2px}
+.sugg{padding:0 20px 24px;display:grid;gap:18px;max-width:1100px}
+#suggBody{display:grid;gap:18px}
+.sg{display:grid;gap:8px}.sghead{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+.sg h2{font:600 17px var(--display);margin:0}.sg .cnt{color:var(--muted);font-weight:500}
+.sglist{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px}
+.sg .why{font-size:13px}.sg.tomorrow .lead{opacity:.75}
 .drawer .notes{margin:4px 0 0;padding-left:18px;display:grid;gap:4px}
 .drawer .notes li:first-child{font-weight:600}
 .drawer .edit{display:grid;gap:8px;border:1px solid var(--line);border-radius:8px;padding:10px}
@@ -135,6 +141,7 @@ textarea{width:100%;min-height:90px;border:1px solid var(--line);border-radius:8
   <div><h1>Lead Pipeline</h1><div class="sub">Art of Living · Happiness Program Dec 3-6</div></div>
   <div class="seg" role="tablist">
     <button id="tab-today" class="on" onclick="setView('today')">Today</button>
+    <button id="tab-sugg" onclick="setView('sugg')">Suggestions</button>
     <button id="tab-live" onclick="setDb('live')">All leads</button>
     <button id="tab-ads" onclick="setView('ads')">Ads</button>
     <button id="tab-replay" onclick="setDb('replay')">Replay</button>
@@ -154,6 +161,7 @@ textarea{width:100%;min-height:90px;border:1px solid var(--line);border-radius:8
   <div class="tcol"><h2>To call <span id="nCall"></span></h2><p class="hint">New inquiries you haven't called yet.</p><div id="toCall" class="tlist"></div></div>
   <div class="tcol"><h2>Purple follow-ups <span id="nFollow"></span></h2><p class="hint">High priority: your purple leads, 2 days after the last call.</p><div id="toFollow" class="tlist"></div></div>
 </section>
+<section id="suggView" class="sugg" hidden><div id="suggBody" class="hint">Loading…</div></section>
 <section id="adsView" class="adsv" hidden>
   <div class="adsmain">
     <div id="adsNote" class="note" hidden></div>
@@ -196,9 +204,10 @@ function vkey(l){return l.state==='registered'?'registered':(l.verdict||'')}
 function chip(k){return k&&COLOUR[k]?`<span class="chip ${k}">${COLOUR[k]}</span>`:''}
 function rupee(n){return n==null?'–':'₹'+n.toLocaleString('en-IN')}
 let VIEW='today';
-function setView(v){VIEW=v;['today','live','ads','replay'].forEach(x=>document.getElementById('tab-'+x).classList.toggle('on',x===v));
-  document.getElementById('todayView').hidden=v!=='today';document.getElementById('filters').hidden=v!=='today';document.getElementById('boardView').hidden=v==='today'||v==='ads';
-  document.getElementById('adsView').hidden=v!=='ads';document.getElementById('metrics').hidden=v==='ads';if(v==='ads'){DB='live';loadAds()}
+function setView(v){VIEW=v;['today','sugg','live','ads','replay'].forEach(x=>document.getElementById('tab-'+x).classList.toggle('on',x===v));
+  document.getElementById('todayView').hidden=v!=='today';document.getElementById('filters').hidden=v!=='today';document.getElementById('boardView').hidden=['today','ads','sugg'].includes(v);
+  document.getElementById('suggView').hidden=v!=='sugg';document.getElementById('metrics').hidden=v==='ads'||v==='sugg';if(v==='sugg'){DB='live';loadSugg()}
+  document.getElementById('adsView').hidden=v!=='ads';if(v==='ads'){DB='live';loadAds()}
   document.getElementById('fetchBtn').hidden=v==='replay';document.getElementById('replayBtn').hidden=v!=='replay';
   if(v==='today'){DB='live';loadToday()} load()}
 function setDb(d){DB=d;setView(d);return;document.getElementById('tab-live').classList.toggle('on',d==='live');
@@ -214,7 +223,7 @@ async function load(){
     ['Leads',m.leads],['Called',m.called],['Purple',m.purple],['Registered',m.registered],
     ['Ad spend',rupee(m.spend)],['Per lead',rupee(m.cost_per_lead)],['Per purple lead',rupee(m.cost_per_purple),1],['Per registration',rupee(m.cost_per_registration)]
   ].map(([k,v,key])=>`<div class="metric ${key?'key':''}"><b>${v}</b><span>${k}</span></div>`).join('');
-  if(VIEW==='today'||VIEW==='ads')return;
+  if(VIEW==='today'||VIEW==='ads'||VIEW==='sugg')return;
   let q=(document.getElementById('q').value||'').trim().toLowerCase(); const qd=q.replace(/\D/g,''); if(qd&&qd.length<3)q='';
   const hit=l=>!q||(qd.length>=3&&(l.phone||'').replace(/\D/g,'').includes(qd.replace(/^91(?=\d{10}$)/,'')))||(!qd&&(l.name||'').toLowerCase().includes(q));
   if(q)r.columns=r.columns.map(c=>({...c,leads:c.leads.filter(hit)}));
@@ -258,7 +267,7 @@ async function moveTo(id,column){
   const fo=document.getElementById('ed-next');
   const r=await fetch(`/api/lead/${id}/move`,{method:'POST',body:JSON.stringify({db:DB,column,follow_on:column==='Follow-up'&&fo&&fo.value?fo.value:null})}).then(r=>r.json());
   if(r.error){alert(r.error);return}
-  await load();if(!drawer.hidden&&drawer.dataset.id==id)openLead(id,`Moved to ${column}.`)}
+  await load();if(VIEW==='sugg')loadSugg();if(!drawer.hidden&&drawer.dataset.id==id)openLead(id,`Moved to ${column}.`)}
 async function openLead(id,msg){
   const d=await fetch(`/api/lead/${id}?db=${DB}`).then(r=>r.json()), l=d.lead, el=document.getElementById('drawer'), here=colOf(l);
   el.dataset.id=id;
@@ -286,11 +295,31 @@ function edBatch(b){ED_BATCH=ED_BATCH===b?null:b;['Morning','Evening'].forEach(x
 async function saveEdit(id){
   const typed=document.getElementById('ed-note').value.trim();
   if(!await flushEdit(id))return;
-  await load();openLead(id,typed?'Saved. Your note is at the top of the list.':'Saved.')}
+  await load();if(VIEW==='sugg')loadSugg();openLead(id,typed?'Saved. Your note is at the top of the list.':'Saved.')}
 async function override(id,v){
   if(!await flushEdit(id))return;
   const r=await fetch(`/api/lead/${id}/override`,{method:'POST',body:JSON.stringify({db:DB,verdict:v})}).then(r=>r.json());
-  await load();openLead(id,`Marked ${COLOUR[v]}`+({follow_up:', moved to Follow-up.',closed:', moved to Closed.',spam:', moved to Closed.'}[r.state]||'.'))}
+  await load();if(VIEW==='sugg')loadSugg();openLead(id,`Marked ${COLOUR[v]}`+({follow_up:', moved to Follow-up.',closed:', moved to Closed.',spam:', moved to Closed.'}[r.state]||'.'))}
+// Suggestions: rule-based to-dos read from your own call notes (swarm/suggest.py).
+async function loadSugg(msg){
+  const r=await fetch('/api/suggestions').then(r=>r.json()),el=document.getElementById('suggBody');
+  el.className='';
+  el.innerHTML=(msg?`<div class="note">${esc(msg)}</div>`:'')+r.groups.map(g=>`<section class="sg ${g.key}">
+    <div class="sghead"><h2>${esc(g.title)} <span class="cnt">${g.leads.length}</span></h2>
+      ${g.action==='unqualify'&&g.leads.length>1?`<button class="vb vb-low" onclick="unqualifyAll([${g.leads.map(l=>l.id)}])">Unqualify all ${g.leads.length}</button>`:''}</div>
+    <div class="hint">${esc(g.rule)}</div>
+    ${g.leads.length?`<div class="sglist">${g.leads.map(l=>`<article class="lead" id="sg-${l.id}">
+      <div class="lhead"><b>${esc(l.name||'Unnamed')}</b>${l.phone.startsWith('lid:')?'<span class="meta">Number hidden by WhatsApp</span>':`<a class="phone" href="tel:+91${esc(l.phone)}">+91 ${esc(l.phone.replace(/(\d{5})(\d{5})/,'$1 $2'))}</a>`}</div>
+      <div class="why">${esc(l.why)}</div>
+      ${l.last_note?`<div class="meta">Last note: ${esc(l.last_note)}</div>`:''}
+      <div class="row">${g.action==='unqualify'?`<button class="vb vb-low" onclick="sgUnqualify(${l.id})">Unqualify</button><button class="vb" onclick="sgDnp(${l.id})">Give one more try</button>`:
+        `<button class="vb vb-dnp" onclick="sgDnp(${l.id})">Didn't pick up again</button>`}
+        <button class="vb ghost" onclick="openLead(${l.id})">Picked up: open card</button></div></article>`).join('')}</div>`:'<div class="empty">Nothing here today.</div>'}
+  </section>`).join('');
+}
+async function sgDnp(id){await fetch(`/api/lead/${id}/call`,{method:'POST',body:JSON.stringify({remarks:'',verdict:'dnp'})});loadSugg()}
+async function sgUnqualify(id){await fetch(`/api/lead/${id}/override`,{method:'POST',body:JSON.stringify({db:'live',verdict:'low'})});loadSugg()}
+async function unqualifyAll(ids){for(const id of ids)await fetch(`/api/lead/${id}/override`,{method:'POST',body:JSON.stringify({db:'live',verdict:'low'})});loadSugg(`Unqualified ${ids.length} leads. They're in Closed on All leads if you need one back.`)}
 async function paste(){
   const t=document.getElementById('paste').value; if(!t.trim())return;
   const r=await fetch('/api/leads',{method:'POST',body:JSON.stringify({text:t})}).then(r=>r.json());

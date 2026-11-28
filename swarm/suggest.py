@@ -1,0 +1,73 @@
+"""Daily suggestions for Aparna, built from her own call notes. Rules are plain and visible, so she can
+check any suggestion against the card. First rule set: what to do with leads that did not pick up."""
+import datetime as dt
+import re
+
+from . import db
+
+MAX_TRIES, MIN_DAYS = 3, 2          # 3 calls on at least 2 different days with no pickup -> unqualify
+NO_PICKUP = re.compile(r"\bdnp\b|\bsame (on|at)\b|unavailable|switch(ed)? ?off|not reachable|busy|disconnect|cut the call", re.I)
+DATE = re.compile(r"\b(Oct|Nov|Dec|Jan)\s+(\d{1,2})\b")
+TIME = re.compile(r"\b(\d{1,2}):(\d{2})\s*([ap]m)\b", re.I)
+MONTH = {"Oct": 10, "Nov": 11, "Dec": 12, "Jan": 1}
+
+def tries(remarks, year):
+    """Calls with no pickup since she last spoke to them, read from the notes (newest entry first).
+    Each time stamp inside a no-pickup note is one call; a time with no date belongs to the last date seen."""
+    calls = []
+    for entry in (remarks or "").split("-----"):
+        if not entry.strip():
+            continue
+        if not NO_PICKUP.search(entry):
+            break                          # she spoke to them here: older DNPs no longer count
+        day, found = None, []
+        for m in re.finditer(r"%s|%s" % (DATE.pattern, TIME.pattern), entry, re.I):
+            if m.group(1):
+                day = dt.date(year + (1 if m.group(1) == "Jan" else 0), MONTH[m.group(1)], int(m.group(2)))
+            elif day:
+                h = int(m.group(3)) % 12 + (12 if m.group(5).lower() == "pm" else 0)
+                found.append((day, h))
+        calls += found or ([(day, None)] if day else [(None, None)])
+    return calls
+
+def dnp_suggestions(path=None, today=None):
+    today = today or db.now_dt().date()
+    with db.conn(path) as c:
+        rows = [dict(r) for r in c.execute(
+            "select id,name,phone,state,verdict,call_remarks,inquiry_at,attempts,ad_message from leads where state='dnp'")]
+    unqualify, call_now, tomorrow = [], [], []
+    for r in rows:
+        calls = tries(r["call_remarks"], today.year)
+        n = max(len(calls), r["attempts"] or 0)
+        days = sorted({d for d, _ in calls if d})
+        last = days[-1] if days else None
+        hours = [h for _, h in calls if h is not None]
+        r.update(tries=n, days=len(days), last_day=last.isoformat() if last else None,
+                 last_note=(r["call_remarks"] or "").split("-----")[0].strip())
+        if n >= MAX_TRIES and len(days) >= MIN_DAYS:
+            r["why"] = f"{n} calls on {len(days)} different days, never picked up"
+            unqualify.append(r)
+        elif last == today:
+            r["why"] = f"Tried today ({n} call{'s' if n != 1 else ''} so far). Try again tomorrow."
+            tomorrow.append(r)
+        else:
+            left = MAX_TRIES - n
+            when = ("" if not hours else
+                    " Every try so far was in the evening, so try the morning." if min(hours) >= 15 else
+                    " Every try so far was before 3pm, so try the evening." if max(hours) < 15 else
+                    " Tried both morning and evening.")
+            r["why"] = (f"{n} call{'s' if n != 1 else ''} so far" + (f" on {len(days)} days" if len(days) > 1 else "")
+                        + (f", last on {last.strftime('%b')} {last.day}" if last else "")
+                        + "." + when
+                        + (f" {left} more before you unqualify." if left > 0 else " One more day of trying before you unqualify."))
+            call_now.append(r)
+    call_now.sort(key=lambda r: (r["last_day"] or "", r["inquiry_at"] or ""))
+    unqualify.sort(key=lambda r: r["last_day"] or "")
+    return [
+        {"key": "call_again", "title": "Call these DNPs again today", "action": "call", "leads": call_now,
+         "rule": f"Leads that haven't picked up, not tried yet today. Oldest attempt first."},
+        {"key": "unqualify", "title": "Unqualify: no pickup after 3 tries", "action": "unqualify", "leads": unqualify,
+         "rule": f"{MAX_TRIES} or more calls across at least {MIN_DAYS} different days with no pickup."},
+        {"key": "tomorrow", "title": "Already tried today", "action": "call", "leads": tomorrow,
+         "rule": "Called today with no pickup. They'll move to the top list tomorrow."},
+    ]

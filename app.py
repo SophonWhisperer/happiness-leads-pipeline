@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 from swarm import config, db
 from swarm.agents import triage
-from swarm import wa_desktop, meta_ads, ads_analysis
+from swarm import wa_desktop, meta_ads, ads_analysis, suggest
 
 DBS = {"live": str(ROOT / "data" / "leads.db"), "replay": str(ROOT / "data" / "replay.db")}
 config.DB_PATH = DBS["live"]
@@ -298,6 +298,8 @@ class H(BaseHTTPRequestHandler):
             if not config.get("META_TOKEN"):
                 ads_analysis.ensure_sample()
             return self.send({**ads_analysis.analyse(), "connected": bool(config.get("META_TOKEN"))})
+        if u.path == "/api/suggestions":
+            return self.send({"groups": suggest.dnp_suggestions(DBS["live"]), "today": db.now()[:10]})
         if u.path == "/api/today":
             return self.send(today())
         if u.path == "/api/grader":
