@@ -183,14 +183,6 @@ def record_call(lid, remarks, verdict, batch=None):
         db.move(lid, "closed", "orchestrator")
     return {"state": db.get(lid)["state"]}
 
-def override(which, lid, verdict):
-    with db.conn(DBS[which]) as c:
-        cur = c.execute("select state, verdict from leads where id=?", (lid,)).fetchone()
-        to = verdict if cur["state"] in ("graded", *GRADES) and verdict in GRADES else cur["state"]
-        c.execute("update leads set human_verdict=?, verdict=?, state=?, updated_at=? where id=?", (verdict, verdict, to, db.now(), lid))
-        db.log(c, lid, "you (override)", cur["state"], to, {"verdict": {"from": cur["verdict"], "to": verdict}})
-    return {"ok": True}
-
 # Moving a card by hand: the column she drops it in, mapped to a state. This is her override of the
 # state machine, so it skips TRANSITIONS but is written to the events log like every other change.
 MOVE_TO = {"New": "new", "To call": "ready_to_call", "Did not pick": "dnp", "Graded": None,
@@ -199,6 +191,27 @@ GRADES = ("purple", "yellow", "blue", "low")
 
 def _at10(days):
     return (dt.datetime.now() + dt.timedelta(days=days)).replace(hour=10, minute=0, second=0).isoformat(timespec="seconds")
+
+def override(which, lid, verdict):
+    """A colour tap is her grade, so the card goes where that grade belongs:
+    purple/yellow/blue -> Follow-up (on the usual 2/3-day clock unless a date is already set),
+    unqualified -> Closed, spam -> Closed as spam. Registered cards only change colour."""
+    with db.conn(DBS[which]) as c:
+        cur = c.execute("select state, verdict, next_action_at from leads where id=?", (lid,)).fetchone()
+        to, nxt = cur["state"], cur["next_action_at"]
+        if cur["state"] != "registered":
+            if verdict in ("purple", "yellow", "blue"):
+                to = "follow_up"
+                if cur["state"] != "follow_up" or not nxt:
+                    nxt = _at10(config.FOLLOW_UP_DAYS[verdict])
+            elif verdict == "low":
+                to, nxt = "closed", None
+            elif verdict == "spam":
+                to, nxt = "spam", None
+        c.execute("update leads set human_verdict=?, verdict=?, state=?, next_action_at=?, updated_at=? where id=?",
+                  (verdict, verdict, to, nxt, db.now(), lid))
+        db.log(c, lid, "you (override)", cur["state"], to, {"verdict": {"from": cur["verdict"], "to": verdict}})
+    return {"ok": True, "state": to}
 
 def move_lead(which, lid, column, follow_on=None):
     if column not in MOVE_TO:
@@ -236,7 +249,7 @@ def edit_lead(which, lid, body):
         if (body.get("note") or "").strip():
             note = f"{body['note'].strip()} || {stamp()}"
             changes["call_remarks"] = note + (" ----- " + remarks if remarks else "")
-        if "batch" in body and (body["batch"] or None) != l["batch"]:
+        if "batch" in body and (body["batch"] or None) != (l["batch"] or None):
             changes["batch"] = body["batch"] or None
         if body.get("next_on") and (l["next_action_at"] or "")[:10] != body["next_on"]:
             changes["next_action_at"] = body["next_on"] + "T10:00:00"

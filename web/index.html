@@ -53,6 +53,8 @@ aside{display:grid;gap:14px;align-content:start}
 .panel{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px;display:grid;gap:8px}
 .panel h3{font:600 14px var(--display);margin:0}
 .col.drop{outline:2px dashed var(--accent);outline-offset:-2px}
+.drawer .notes{margin:4px 0 0;padding-left:18px;display:grid;gap:4px}
+.drawer .notes li:first-child{font-weight:600}
 .drawer .edit{display:grid;gap:8px;border:1px solid var(--line);border-radius:8px;padding:10px}
 .drawer input{border:1px solid var(--line);border-radius:6px;padding:4px 6px;font:13px var(--body);background:var(--bg);color:var(--fg)}
 .drawer details label{display:grid;gap:2px;margin:6px 0}
@@ -244,7 +246,15 @@ function dragOver(e){e.preventDefault();e.currentTarget.classList.add('drop')}
 async function dropOn(e,col){e.preventDefault();col.classList.remove('drop');const id=+e.dataTransfer.getData('text/plain');DRAG=null;if(id)await moveTo(id,col.dataset.col)}
 function colOf(l){const s=l.state;return s==='registered'?'Registered':['closed','spam','duplicate'].includes(s)?'Closed':s==='follow_up'?'Follow-up':s==='dnp'?'Did not pick':
   ['ready_to_call','calling'].includes(s)?'To call':['new','screened','needs_review'].includes(s)?'New':'Graded'}
+// Anything typed in the panel is saved before a colour or move button acts, so no note is lost.
+async function flushEdit(id){
+  if(drawer.hidden||drawer.dataset.id!=id||!document.getElementById('ed-note'))return true;
+  const v=x=>document.getElementById(x).value;
+  const r=await fetch(`/api/lead/${id}/edit`,{method:'POST',body:JSON.stringify({db:DB,note:v('ed-note'),name:v('ed-name'),remarks:v('ed-remarks'),batch:ED_BATCH,next_on:v('ed-next')})}).then(r=>r.json());
+  if(r.error){document.getElementById('ed-out').textContent=r.error;return false}
+  return true}
 async function moveTo(id,column){
+  if(!await flushEdit(id))return;
   const fo=document.getElementById('ed-next');
   const r=await fetch(`/api/lead/${id}/move`,{method:'POST',body:JSON.stringify({db:DB,column,follow_on:column==='Follow-up'&&fo&&fo.value?fo.value:null})}).then(r=>r.json());
   if(r.error){alert(r.error);return}
@@ -256,11 +266,12 @@ async function openLead(id,msg){
   <div>${l.phone.startsWith('lid:')?'Number hidden by WhatsApp':`<a class="phone" href="tel:+91${esc(l.phone)}">+91 ${esc(l.phone.replace(/(\d{5})(\d{5})/,'$1 $2'))}</a>`} · asked ${esc((l.inquiry_at||'').replace('T',' '))}</div>
   <div>${chip(vkey(l))} ${l.human_verdict&&l.human_verdict!==l.verdict?`<span class="chip">your grade: ${esc(l.human_verdict)}</span>`:''} <span class="chip">${here}</span></div>
   ${l.ad_message?`<div><small class="hint">Their message</small><br>${esc(l.ad_message)}</div>`:''}
+  <div><small class="hint">Notes, newest first</small>${l.call_remarks?`<ol class="notes">${l.call_remarks.split(/\s*-----\s*/).filter(x=>x.trim()).map(n=>`<li>${esc(n)}</li>`).join('')}</ol>`:'<div class="hint">No notes yet.</div>'}</div>
   <div class="edit"><small class="hint">Latest update (they called back, asked for a date…)</small>
     <textarea id="ed-note" placeholder="e.g. Called back, wants the Dec 13 evening batch"></textarea>
     <div class="row"><span class="seg small">${['Morning','Evening'].map(b=>`<button id="ed-b-${b}" class="${l.batch===b?'on':''}" onclick="edBatch('${b}')">${b}</button>`).join('')}</span>
       <label class="hint">Next follow-up <input type="date" id="ed-next" value="${esc((l.next_action_at||'').slice(0,10))}"></label></div>
-    <details><summary class="hint">Edit name or earlier remarks</summary>
+    <details><summary class="hint">Fix the name or earlier notes</summary>
       <label class="hint">Name <input id="ed-name" value="${esc(l.name||'')}"></label>
       <textarea id="ed-remarks">${esc(l.call_remarks||'')}</textarea></details>
     <div class="row"><button class="btn" onclick="saveEdit(${l.id})">Save update</button><span class="out" id="ed-out">${esc(msg||'')}</span></div></div>
@@ -273,11 +284,13 @@ async function openLead(id,msg){
 let ED_BATCH=null;
 function edBatch(b){ED_BATCH=ED_BATCH===b?null:b;['Morning','Evening'].forEach(x=>document.getElementById('ed-b-'+x).classList.toggle('on',ED_BATCH===x))}
 async function saveEdit(id){
-  const v=x=>document.getElementById(x).value;
-  const r=await fetch(`/api/lead/${id}/edit`,{method:'POST',body:JSON.stringify({db:DB,note:v('ed-note'),name:v('ed-name'),remarks:v('ed-remarks'),batch:ED_BATCH,next_on:v('ed-next')})}).then(r=>r.json());
-  if(r.error){document.getElementById('ed-out').textContent=r.error;return}
-  await load();openLead(id,r.changed.length?'Saved.':'Nothing changed.')}
-async function override(id,v){await fetch(`/api/lead/${id}/override`,{method:'POST',body:JSON.stringify({db:DB,verdict:v})});await load();openLead(id)}
+  const typed=document.getElementById('ed-note').value.trim();
+  if(!await flushEdit(id))return;
+  await load();openLead(id,typed?'Saved. Your note is at the top of the list.':'Saved.')}
+async function override(id,v){
+  if(!await flushEdit(id))return;
+  const r=await fetch(`/api/lead/${id}/override`,{method:'POST',body:JSON.stringify({db:DB,verdict:v})}).then(r=>r.json());
+  await load();openLead(id,`Marked ${COLOUR[v]}`+({follow_up:', moved to Follow-up.',closed:', moved to Closed.',spam:', moved to Closed.'}[r.state]||'.'))}
 async function paste(){
   const t=document.getElementById('paste').value; if(!t.trim())return;
   const r=await fetch('/api/leads',{method:'POST',body:JSON.stringify({text:t})}).then(r=>r.json());
