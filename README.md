@@ -75,5 +75,5 @@ Press **Diagnose** on the Swarm tab. The Conductor hands work to three agents th
 | Reviewer | The finished plan | Removes duplicates, flags health claims, checks calling hours |
 
 - **Claude:** with no API key, the writing goes through Claude Code on your Mac (`claude -p`, your own plan, no extra cost). Without either, agents use plain rules.
-- **Meta numbers, no token:** save an Ads Manager export as `data/meta_ads.csv` (see the Ads section); the Ads Analyst reads it.
+- **Meta numbers:** pulled live from your ad account (META_TOKEN + META_AD_ACCOUNT in settings.env) on every Diagnose, and on the Ads tab when the last pull is over 10 minutes old.
 - **Demo mode** replays your last run (or the bundled sample run) in about 25 seconds, with no internet. **Hide names and numbers** is on by default.

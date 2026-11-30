@@ -256,8 +256,7 @@ textarea{width:100%;min-height:90px;border:1px solid var(--line);border-radius:8
       <p class="hint">Meta's numbers by age and gender. Green is cheaper than your average, red is much dearer.</p></div>
   </div>
   <aside class="panel recs"><div class="row" style="justify-content:space-between;align-items:center"><h3>Recommendations</h3>
-    <span class="row"><button class="btn ghost" id="syncBtn" onclick="syncAds()">Refresh from Meta</button>
-    <label class="btn ghost" title="Ads Manager > Reports > Export, ad level, broken down by day, age and gender">Import Meta CSV<input type="file" accept=".csv,text/csv" hidden onchange="importCsv(this)"></label></span></div>
+    <span class="row"><button class="btn ghost" id="syncBtn" onclick="syncAds()">Refresh from Meta</button></span></div>
     <div class="out" id="syncOut"></div>
     <div id="recs"></div>
     <p class="hint">Suggestions only. Nothing changes in Ads Manager unless you do it.</p></aside>
@@ -472,10 +471,9 @@ const fmt=n=>n==null?'–':Number(n).toLocaleString('en-IN');
 async function loadAds(){
   const r=await fetch('/api/ads').then(r=>r.json()), m=r.summary;
   const note=document.getElementById('adsNote');
-  note.hidden=!m.sample&&m.source!=='csv';
-  const span=r.days.filter(d=>d.spend).map(d=>d.day);
-  note.innerHTML=m.sample?'Showing <b>sample creatives</b>: your real daily spend from the Budget tab, split across three made-up ads. Press <b>Import Meta CSV</b> or connect Meta to see your real creatives.':
-    `From your <b>Meta CSV export</b>${span.length?`, ${dshort(span[0])} to ${dshort(span[span.length-1])}`:''}. Import a newer export to update it.`;
+  note.hidden=!m.sample&&!r.sync_error;
+  note.innerHTML=r.sync_error?esc(r.sync_error):'Showing <b>sample creatives</b>: Meta isn\'t connected. Add META_TOKEN and META_AD_ACCOUNT to settings.env and restart the app.';
+  document.getElementById('syncOut').textContent=r.last_sync&&!m.sample?`Live from Meta · updated ${r.last_sync.slice(11,16)}`:'';
   document.getElementById('adsTiles').innerHTML=[['Spend','₹'+fmt(m.spend)],['Leads',fmt(m.leads)],['Purple',fmt(m.purple)],['Registered',fmt(m.registered)],
     ['Per lead','₹'+fmt(m.cost_per_lead)],['Per purple lead','₹'+fmt(m.cost_per_purple),1],['Donations',`₹${fmt(m.revenue)}`],['ROI',m.roi==null?'–':m.roi+'%',1]]
     .map(([k,v,key])=>`<div class="metric ${key?'key':''}"><b>${v}</b><span>${k}</span></div>`).join('');
@@ -496,9 +494,6 @@ async function loadAds(){
     return `<td class="${cls}" title="₹${fmt(x.spend)} spent, ${x.conversations} chats">${c==null?'no chats':'₹'+c}<small>${x.conversations} chats · ₹${fmt(x.spend)}</small></td>`};
   document.getElementById('audTable').innerHTML=`<thead><tr><th>Age</th><th>Women</th><th>Men</th></tr></thead><tbody>${ages.map(a=>`<tr><th>${a}</th>${cell(a,'female')}${cell(a,'male')}</tr>`).join('')}</tbody><tfoot><tr><th>Average</th><td colspan="2">₹${fmt(avg)} per chat</td></tr></tfoot>`;
 }
-async function importCsv(inp){const f=inp.files[0];if(!f)return;const o=document.getElementById('syncOut');o.textContent='Importing…';
-  const r=await fetch('/api/ads/import',{method:'POST',headers:{'Content-Type':'text/csv'},body:await f.text()}).then(r=>r.json()).catch(()=>({error:'The app is not running.'}));
-  o.textContent=r.error?r.error:`Imported ${r.ads} creatives, ${r.since} to ${r.until}: ₹${fmt(r.spend)} spend, ${r.conversations} chats.`;inp.value='';loadAds()}
 function chart(days){
   if(!days.length)return '<div class="empty">No spend yet.</div>';
   const W=720,H=200,P=28,bw=(W-P*2)/days.length, maxS=Math.max(...days.map(d=>d.spend),1), maxP=Math.max(...days.map(d=>d.purple),1);
