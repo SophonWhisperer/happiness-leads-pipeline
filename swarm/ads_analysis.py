@@ -69,6 +69,22 @@ def match_ads(path=None):
                     c.execute("update leads set ad_id=? where id=?", (a["ad_id"], l["id"]))
                     n += 1
                     break
+        # Each ad's own opening message: data/ad_tags.json maps a phrase in it to the ad's name or id,
+        # e.g. {"smile video": "Genuine Smile Video Ad"}. Matched against the first WhatsApp message.
+        f = Path(__file__).resolve().parent.parent / "data" / "ad_tags.json"
+        try:
+            tags = json.loads(f.read_text()) if f.exists() else {}
+        except Exception:
+            tags = {}
+        by = {a["ad_id"]: a["ad_id"] for a in ads} | {norm(a["name"]): a["ad_id"] for a in ads}
+        tags = {norm(k): by.get(norm(v)) for k, v in tags.items() if by.get(norm(v)) and len(norm(k)) >= 3}
+        if tags:
+            for l in c.execute("select id, ad_message from leads where ad_message is not null and (ad_id is null or ad_id='')").fetchall():
+                msg = norm(l["ad_message"])
+                hit = next((ad for k, ad in tags.items() if k in msg), None)
+                if hit:
+                    c.execute("update leads set ad_id=? where id=?", (hit, l["id"]))
+                    n += 1
     return n
 
 def analyse(path=None, today=None):
