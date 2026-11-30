@@ -51,8 +51,23 @@ def actions_for(recs, ads):
             creative("Make 3 variations of it", named[0], "variations")
         elif t.startswith("Give") and "own budget" in t and named:
             steps("Give it its own ad set", f"{AM} → Ads → tick {q(named[0])} → Duplicate → New ad set → set ₹100-150/day → Publish.")
-        elif re.search(r"tiring|ranks below average|drop off|Test 1-2 new creatives|Click rate down", t):
+        elif r.get("problems"):  # one suggestion per ad (ads_analysis.one_per_ad): the fix follows the problem
+            ad, p = r["ad"], r["problems"]
+            if r.get("spend_share", 1) < 0.1 and "lead" not in p:
+                steps(f"Pause {q(ad)}", f"{AM} → Ads → find {q(ad)} → switch the toggle off. It gets under 10% of your spend, "
+                      "so rebuilding it isn't worth it; the budget moves to your stronger ads.")
+            elif "lead" in p:
+                steps("Edit the ad text", f"{AM} → Ads → open {q(ad)} → Edit → Primary text → add: “Live online, Dec 3-6. ₹3,000 donation.” → Publish. "
+                      "The chats are cheap but the wrong people: saying the donation up front filters them before they message.")
+            elif "quality" in p or "tiring" in p:
+                creative("Generate a new creative", ad)
+            else:
+                steps("Re-cut the first 3 seconds", f"{AM} → Ads → Duplicate {q(ad)} → replace the video with a cut that opens on its strongest moment, "
+                      "with a caption on screen → Publish, then pause the old one after 2 days if the new one holds viewers longer.")
+        elif re.search(r"tiring|ranks below average|Test 1-2 new creatives|Click rate down", t):
             creative("Generate a new creative", named[0] if named else None)
+        elif "drop off" in t:
+            steps("Re-cut the first 3 seconds", f"{AM} → Ads → Duplicate the ad → replace the video with a cut that opens on its strongest moment.")
         elif "unqualified" in t or "donation" in t:
             who = ", ".join(q(n) for n in named) or "each ad"
             steps("Edit the ad text", f"{AM} → Ads → open {who} → Edit → Primary text → add: “Live online, Dec 3-6. ₹3,000 donation.” → Publish. "
