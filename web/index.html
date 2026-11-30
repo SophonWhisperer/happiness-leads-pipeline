@@ -72,7 +72,7 @@ details.sg>summary h2::before{content:"▸ ";color:var(--muted)}details.sg[open]
 .recgrp{display:grid;gap:6px;margin-bottom:10px}.recgrp h4{margin:4px 0 0;font:600 12px var(--body);text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
 details.rec>summary{cursor:pointer;list-style:none;display:flex;gap:6px;align-items:flex-start}details.rec>summary::-webkit-details-marker{display:none}
 details.rec p{margin:4px 0 0}
-#audTable{max-width:560px}#audTable td small,#adsTable td small{display:block;color:var(--muted);font-size:11px}
+#audTable{max-width:560px}#adsTable tr.um td{color:var(--muted);font-style:italic}#audTable td small,#adsTable td small{display:block;color:var(--muted);font-size:11px}
 #audTable td.good{background:rgba(60,160,90,.16)}#audTable td.bad{background:rgba(210,70,70,.14)}
 label.btn{cursor:pointer}
 .sortbtn{font:500 11px var(--body);color:var(--accent);background:none;border:1px solid var(--line);border-radius:999px;padding:1px 8px;margin-left:6px;cursor:pointer}
@@ -547,10 +547,11 @@ async function loadAds(){
   const est=m.attribution!=='direct', noCtr=r.ads.every(a=>!a.ctr);
   document.getElementById('adsTable').innerHTML=`<thead><tr><th>Creative</th><th>Spend</th>${noCtr?'':'<th>CTR</th>'}<th>Freq.</th><th>Chats</th><th>Per chat</th><th>Leads${est?'*':''}</th><th>Purple${est?'*':''}</th><th>Unqual.${est?'*':''}</th><th>DNP${est?'*':''}</th><th>Per purple</th><th>Quality</th><th>ROI</th></tr></thead><tbody>${
     r.ads.map(a=>`<tr><td class="cr">${a.thumbnail?`<img src="${esc(a.thumbnail)}" alt="">`:''}<span>${esc(a.name)}<small>${esc(a.status||'')}</small></span></td>
-      <td>₹${fmt(a.spend)}</td>${noCtr?'':`<td>${a.ctr?a.ctr+'%':'–'}</td>`}<td>${a.frequency??'–'}</td><td>${fmt(a.conversations)}</td><td>₹${fmt(a.cost_per_conv)}</td><td>${a.leads}${a.exact?`<small>${a.exact} exact</small>`:''}</td>
-      <td><span class="chip purple">${a.purple}</span></td><td>${a.unqualified}</td><td>${a.dnp}</td><td><b>₹${fmt(a.cost_per_purple)}</b></td>
-      <td>${a.quality==null?'–':a.quality+'%'}</td><td>${a.roi==null?'–':a.roi+'%'}</td></tr>`).join('')}</tbody>`;
-  document.getElementById('adsAttr').textContent=(m.direct?`${m.direct} of ${m.total_leads} leads are matched to their exact ad from the ad card on their WhatsApp chat${m.direct<m.total_leads?'; the rest are split across that day\'s ads by share of chats':''}. `:'')+(est?'* Mostly estimated. ':'')+
+      <td>₹${fmt(a.spend)}</td>${noCtr?'':`<td>${a.ctr?a.ctr+'%':'–'}</td>`}<td>${a.frequency??'–'}</td><td>${fmt(a.conversations)}</td><td>₹${fmt(a.cost_per_conv)}</td><td>${Math.round(a.leads)}${est&&a.exact?`<small>${a.exact} exact</small>`:''}</td>
+      <td><span class="chip purple">${Math.round(a.purple)}</span></td><td>${Math.round(a.unqualified)}</td><td>${Math.round(a.dnp)}</td><td><b>₹${fmt(a.cost_per_purple)}</b></td>
+      <td>${a.quality==null?'–':a.quality+'%'}</td><td>${a.roi==null?'–':a.roi+'%'}</td></tr>`).join('')}${m.unmatched?`<tr class="um"><td class="cr"><span>Not matched to an ad<small>no ad card, or it fits several ads</small></span></td><td></td>${noCtr?'':'<td></td>'}<td></td><td></td><td></td><td>${m.unmatched.leads}</td><td><span class="chip purple">${m.unmatched.purple}</span></td><td>${m.unmatched.unqualified}</td><td>${m.unmatched.dnp}</td><td></td><td></td><td></td></tr>`:''}</tbody>`;
+  document.getElementById('adsAttr').textContent=(est?`* Estimated: ${m.direct?m.direct+' of '+m.total_leads+' leads are matched to their ad from the WhatsApp ad card; the rest are':'leads are'} split across that day's ads by share of chats. `:
+    `${m.direct} of ${m.total_leads} leads are matched to their exact ad from the ad card on their WhatsApp chat${m.unmatched?`; the other ${m.unmatched.leads} are on the "Not matched" line`:''}. Per purple uses only matched leads. `)+
     `Quality = purple leads out of leads you reached. ROI counts ₹${fmt(m.donation)} per registration against spend.`;
   const GROUPS=[['budget','Budget and delivery'],['creative','Creatives'],['audience','Who sees the ads'],['ops','Calling']];
   document.getElementById('recs').innerHTML=GROUPS.map(([k,t])=>{const xs=r.recommendations.filter(x=>(x.kind===k)||(k==='audience'&&x.kind==='targeting'));
