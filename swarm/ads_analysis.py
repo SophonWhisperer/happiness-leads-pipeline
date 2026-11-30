@@ -142,6 +142,10 @@ def analyse(path=None, today=None):
     for d in daily:
         day_rows[d["day"]]["spend"] += d["spend"] or 0
     unattributed = direct = 0
+    # When most leads are matched to their exact ad (WhatsApp's ad card), don't smear the rest across ads:
+    # they're counted on their own "not matched" line, so every ad's numbers are whole and real.
+    exact_mode = bool(leads) and sum(1 for l in leads if l["ad_id"] in stats) >= 0.6 * len(leads)
+    unmatched = defaultdict(float)
     for l in leads:
         day = (l["inquiry_at"] or "")[:10]
         b = bucket(l)
@@ -156,8 +160,10 @@ def analyse(path=None, today=None):
             stats[l["ad_id"]]["leads"] += 1
             stats[l["ad_id"]][b] += 1
             continue
-        if not rows:
+        if exact_mode or not rows:
             unattributed += 1
+            unmatched["leads"] += 1
+            unmatched[b] += 1
             continue
         tot = sum(r["conversations"] for r in rows) or 0
         key = "conversations" if tot else "spend"
@@ -191,6 +197,12 @@ def analyse(path=None, today=None):
         total["purple"] += purple
         total["registered"] += s["registered"]
     out.sort(key=lambda r: (r["cost_per_purple"] is None, r["cost_per_purple"] or 0))
+    if exact_mode and unmatched["leads"]:
+        total["leads"] += unmatched["leads"]
+        total["purple"] += unmatched["purple"] + unmatched["registered"]
+        total["registered"] += unmatched["registered"]
+        for k in ("dnp", "not_called", "unqualified"):
+            total[k] += unmatched[k]
     sp = total["spend"]
     summary = {"spend": round(sp), "leads": round(total["leads"]), "conversations": int(total["conversations"]),
                "purple": round(total["purple"]), "registered": round(total["registered"]),
@@ -209,6 +221,10 @@ def analyse(path=None, today=None):
     audience = audience_rows(aud)
     info = meta_insights.load(path)
     recs = recommend(out, summary, days, daily, leads, today, audience, info)
+    if exact_mode and unmatched["leads"]:
+        summary["unmatched"] = {"leads": int(unmatched["leads"]), "purple": int(unmatched["purple"] + unmatched["registered"]),
+                                "unqualified": int(unmatched["unqualified"]), "dnp": int(unmatched["dnp"]),
+                                "yellow": int(unmatched["yellow"] + unmatched["blue"])}
     return {"ads": out, "summary": summary, "days": days, "recommendations": recs, "today": today, "audience": audience, **info}
 
 AGE_GROUPS = [("18-24", ["18-24"]), ("25-34", ["25-34"]), ("35-44", ["35-44"]), ("45-54", ["45-54"]), ("55+", ["55-64", "65+"])]
