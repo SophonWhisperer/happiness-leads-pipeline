@@ -124,6 +124,9 @@ textarea{width:100%;min-height:90px;border:1px solid var(--line);border-radius:8
 .adt th{font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);text-align:right;padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
 .adt td{text-align:right;padding:8px;border-bottom:1px solid var(--line);white-space:nowrap}
 .adt th:first-child,.adt td:first-child{text-align:left}
+.adt td.good{color:var(--good,#2e7d32);font-weight:600}.adt td.bad{color:var(--bad,#c62828);font-weight:600}
+.adt .barc{display:inline-block;height:6px;border-radius:3px;background:var(--accent);opacity:.55;vertical-align:middle;margin-right:6px}
+.rk{font-size:11px;padding:2px 7px;border-radius:9px;background:var(--bg)}.rk.lo{background:#fde2e1;color:#a11}.rk.hi{background:#dff3e3;color:#1b5e20}
 .cr{display:flex;gap:8px;align-items:center;white-space:normal;min-width:180px}.cr img{width:52px;height:52px;object-fit:cover;border-radius:6px}
 .cr small{display:block;color:var(--muted);font-size:11px}
 .recs{position:sticky;top:12px}
@@ -133,10 +136,16 @@ textarea{width:100%;min-height:90px;border:1px solid var(--line);border-radius:8
 .filters{display:flex;flex-wrap:wrap;gap:8px 12px;padding:0 20px 14px;justify-content:space-between}
 .filters .seg{flex-wrap:wrap}
 .seg button .cnt{opacity:.7;font-variant-numeric:tabular-nums;margin-left:2px}
-.today{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:20px;padding:0 20px 24px;align-items:start}
+.today{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:20px;padding:0 20px 24px;align-items:start}
 .tcol h2{font:600 17px var(--display);margin:0}.tcol h2 span{color:var(--muted);font-variant-numeric:tabular-nums}
 .tcol>.hint{margin:2px 0 10px}
 .tlist{display:grid;gap:10px}
+.lead .say{font-size:13px;background:var(--bg);border-radius:8px;padding:6px 9px}.lead .say::before{content:"Say: ";font-weight:600;color:var(--accent)}
+.lead.dnp{gap:5px}.lead.dnp .meta b{color:var(--fg)}
+details.more{margin-top:12px;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:8px 12px}
+details.more summary{cursor:pointer;font-weight:600;font-size:14px}details.more summary span{color:var(--muted);font-weight:500}
+details.more .lead{border:0;border-top:1px solid var(--line);border-radius:0;padding:8px 0}
+.chatp{margin:0}
 .lead{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:12px 14px;display:grid;gap:7px}
 .lead.done{opacity:.6;padding:8px 14px}
 .lhead{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:baseline}
@@ -229,11 +238,11 @@ textarea{width:100%;min-height:90px;border:1px solid var(--line);border-radius:8
 <header>
   <div><h1>Lead Pipeline</h1><div class="sub">Art of Living · Happiness Program Dec 3-6</div></div>
   <div class="seg" role="tablist">
-    <button id="tab-swarm" onclick="setView('swarm')">Swarm</button>
-    <button id="tab-today" class="on" onclick="setView('today')">Today</button>
-    <button id="tab-sugg" onclick="setView('sugg')">Suggestions</button>
+    <button id="tab-swarm" onclick="setView('swarm')" hidden>Swarm</button>
+    <button id="tab-today" class="on" onclick="setView('today')">Calls</button>
+    <button id="tab-sugg" onclick="setView('sugg')" hidden>Suggestions</button>
     <button id="tab-live" onclick="setDb('live')">All leads</button>
-    <button id="tab-ads" onclick="setView('ads')">Ads</button>
+    <button id="tab-ads" onclick="setView('ads')">Strategic insights</button>
     <button id="tab-replay" onclick="setDb('replay')">Replay</button>
   </div>
   <div class="spacer"></div>
@@ -258,28 +267,34 @@ textarea{width:100%;min-height:90px;border:1px solid var(--line);border-radius:8
     <div class="map" id="map"><svg class="links" id="links" viewBox="0 0 100 100" preserveAspectRatio="none"></svg><span class="maptag" id="maptag"></span></div>
     <div class="panel"><h3>Swarm log</h3><div id="swlog" class="swlog"><div class="hint" style="display:block">Press Diagnose to start.</div></div></div>
   </div>
-  <div class="panel chatp"><h3>Ask about your ads</h3>
-    <div class="chatlog" id="chatlog"><div class="hint">Ask anything about your Meta ads, leads or what to do next. Answers use your live numbers.</div>
-      <div class="row"><button class="vb ghost" onclick="askChat(this.textContent)">Why is my cost per purple lead going up?</button><button class="vb ghost" onclick="askChat(this.textContent)">Which ad should I put more money into?</button><button class="vb ghost" onclick="askChat(this.textContent)">What should I do today?</button></div></div>
-    <form class="chatin" onsubmit="event.preventDefault();askChat()"><input id="chatq" placeholder="e.g. Should I raise the budget again this week?" autocomplete="off"><button class="btn">Ask</button></form></div>
   <div class="ops"><span>Always-on agents:</span><span class="opsag" id="op-intake">Intake</span><span class="opsag" id="op-triage">Triage</span><span class="opsag" id="op-grader">Grader</span><span class="opsag" id="op-followup">Follow-up</span><span class="opsag next">Creative (next iteration)</span></div>
   <div id="planOut" class="plan"></div>
 </section>
 <section id="todayView" class="today">
-  <div class="tcol"><h2>To call <span id="nCall"></span></h2><p class="hint">New inquiries you haven't called yet.</p><div id="toCall" class="tlist"></div></div>
-  <div class="tcol"><h2>Purple follow-ups <span id="nFollow"></span></h2><p class="hint">High priority: your purple leads, 2 days after the last call.</p><div id="toFollow" class="tlist"></div></div>
+  <div class="tcol"><h2>New <span id="nCall"></span></h2><p class="hint">New inquiries you haven't called yet. Call within the hour if you can.</p><div id="toCall" class="tlist"></div></div>
+  <div class="tcol"><h2>Follow up <span id="nFollow"></span></h2><p class="hint">Due today. Purple (said they'll do it) first, then yellow and blue.</p><div id="toFollow" class="tlist"></div></div>
+  <div class="tcol"><h2>DNPs <span id="nDnp"></span></h2><p class="hint">No pickup yet, not tried today. Oldest first call at the top.</p><div id="toDnp" class="tlist"></div><div id="dnpMore"></div></div>
 </section>
 <section id="suggView" class="sugg" hidden><div id="suggBody" class="hint">Loading…</div></section>
 <section id="adsView" class="adsv" hidden>
   <div class="adsmain">
     <div id="adsNote" class="note" hidden></div>
     <div class="tiles" id="adsTiles"></div>
+  <div class="panel chatp"><h3>Ask about your ads</h3>
+    <div class="chatlog" id="chatlog"><div class="hint">Ask anything about your Meta ads, leads or what to do next. Answers use your live Meta numbers and your call notes.</div>
+      <div class="row"><button class="vb ghost" onclick="askChat(this.textContent)">Why is my cost per purple lead going up?</button><button class="vb ghost" onclick="askChat(this.textContent)">Which ad should I put more money into?</button><button class="vb ghost" onclick="askChat(this.textContent)">What should I do today?</button></div></div>
+    <form class="chatin" onsubmit="event.preventDefault();askChat()"><input id="chatq" placeholder="e.g. Should I raise the budget again this week?" autocomplete="off"><button class="btn">Ask</button></form></div>
     <div class="panel"><h3>Daily spend and purple leads</h3><div id="adsChart" class="chartwrap"></div>
       <div class="legend"><span><i class="sw sw-spend"></i>Spend (₹)</span><span><i class="sw sw-purple"></i>Purple leads</span></div></div>
     <div class="panel"><h3>By creative</h3><div class="tablewrap"><table class="adt" id="adsTable"></table></div>
       <p class="hint" id="adsAttr"></p></div>
     <div class="panel" id="audPanel" hidden><h3>Who is messaging: cost per WhatsApp chat</h3><div class="tablewrap"><table class="adt" id="audTable"></table></div>
       <p class="hint">Meta's numbers by age and gender. Green is cheaper than your average, red is much dearer.</p></div>
+    <div class="panel" id="bdPanel" hidden><div class="row" style="justify-content:space-between;align-items:center"><h3>Where the money goes</h3><div class="seg small" id="bdSeg"></div></div>
+      <div class="tablewrap"><table class="adt" id="bdTable"></table></div><p class="hint" id="bdHint"></p></div>
+    <div class="panel" id="hpPanel" hidden><h3>Ad health</h3><div class="tablewrap"><table class="adt" id="hpTable"></table></div>
+      <p class="hint">Ranks compare each ad with other ads shown to the same people. Below average means Meta charges you more for each result. Watched columns are the share of video plays that reached that point.</p></div>
+    <div class="panel" id="asPanel" hidden><h3>Ad sets and budget</h3><div class="tablewrap"><table class="adt" id="asTable"></table></div><div id="bhist" class="hint"></div></div>
   </div>
   <aside class="panel recs"><div class="row" style="justify-content:space-between;align-items:center"><h3>Recommendations</h3>
     <span class="row"><button class="btn ghost" id="syncBtn" onclick="syncAds()">Refresh from Meta</button></span></div>
@@ -437,9 +452,10 @@ async function loadSugg(msg){
         `<button class="vb vb-dnp" onclick="sgDnp(${l.id})">No pickup</button>`}<button class="vb ghost" onclick="openLead(${l.id})">Picked up</button></div></div>`).join('')}</div>`:'<div class="empty">Nothing here today.</div>'}
   </details>`).join('');
 }
-async function sgDnp(id){await fetch(`/api/lead/${id}/call`,{method:'POST',body:JSON.stringify({remarks:'',verdict:'dnp'})});loadSugg()}
-async function sgUnqualify(id){await fetch(`/api/lead/${id}/override`,{method:'POST',body:JSON.stringify({db:'live',verdict:'low'})});loadSugg()}
-async function unqualifyAll(ids){for(const id of ids)await fetch(`/api/lead/${id}/override`,{method:'POST',body:JSON.stringify({db:'live',verdict:'low'})});loadSugg(`Unqualified ${ids.length} leads. They're in Closed on All leads if you need one back.`)}
+const sgRefresh=m=>VIEW==='today'?loadToday():loadSugg(m);
+async function sgDnp(id){await fetch(`/api/lead/${id}/call`,{method:'POST',body:JSON.stringify({remarks:'',verdict:'dnp'})});sgRefresh()}
+async function sgUnqualify(id){await fetch(`/api/lead/${id}/override`,{method:'POST',body:JSON.stringify({db:'live',verdict:'low'})});sgRefresh()}
+async function unqualifyAll(ids){for(const id of ids)await fetch(`/api/lead/${id}/override`,{method:'POST',body:JSON.stringify({db:'live',verdict:'low'})});sgRefresh(`Unqualified ${ids.length} leads. They're in Closed on All leads if you need one back.`)}
 async function paste(){
   const t=document.getElementById('paste').value; if(!t.trim())return;
   const r=await fetch('/api/leads',{method:'POST',body:JSON.stringify({text:t})}).then(r=>r.json());
@@ -456,7 +472,7 @@ function row(l,follow){
     <div class="lhead"><div><b>${esc(l.name||'Unnamed')}</b> ${l.state==='dnp'?'':chip(vkey(l))} ${l.state==='dnp'?`<span class="chip">DNP ×${l.attempts}</span>`:''}</div>
       ${l.phone.startsWith('lid:')?'<span class="meta">Number hidden by WhatsApp: open the chat</span>':`<a class="phone" href="tel:+91${esc(l.phone)}">+91 ${esc(l.phone.replace(/(\d{5})(\d{5})/,'$1 $2'))}</a>`}</div>
     <div class="meta">Asked ${esc((l.inquiry_at||'').replace('T',' '))} · ${ago(l.inquiry_at)}</div>
-    ${l.ad_message?`<div class="q">“${esc(l.ad_message)}”</div>`:''}${prev}
+    ${l.ad_message?`<div class="q">“${esc(l.ad_message)}”</div>`:''}${prev}${l.say?`<div class="say">${esc(l.say)}</div>`:''}
     <textarea id="rm-${l.id}" placeholder="Call remarks, e.g. Will do - morning batch"></textarea>
     <div class="row"><span class="seg small"><button id="b-${l.id}-Morning" onclick="pickBatch(${l.id},'Morning')">Morning</button><button id="b-${l.id}-Evening" onclick="pickBatch(${l.id},'Evening')">Evening</button></span></div>
     <div class="row">${vs.map(([v,t])=>`<button class="vb vb-${v}" onclick="save(${l.id},'${v}')">${t}</button>`).join('')}
@@ -473,16 +489,40 @@ function keep(l){if(TYPE==='all')return true;const ts=typeOf(l);return TYPE==='o
 function order(a,b){const x=a.inquiry_at||'',y=b.inquiry_at||'';return SORT==='old'?x.localeCompare(y):y.localeCompare(x)}
 function setType(t){TYPE=t;renderToday()}
 function setSort(s){SORT=s;['old','new'].forEach(x=>document.getElementById('sort-'+x).classList.toggle('on',x===s));renderToday()}
-async function loadToday(){TODAY=await fetch('/api/today').then(r=>r.json());renderToday()}
+let DNPG=null;
+async function loadToday(){const [t,g]=await Promise.all([fetch('/api/today').then(r=>r.json()),fetch('/api/suggestions').then(r=>r.json())]);
+  TODAY=t;DNPG=g.groups;renderToday()}
+function dnpCard(l,g){
+  const ph=l.phone.startsWith('lid:')?'<span class="meta">Number hidden by WhatsApp</span>':`<a class="phone" href="tel:+91${esc(l.phone)}">+91 ${esc(l.phone.replace(/(\d{5})(\d{5})/,'$1 $2'))}</a>`;
+  return `<article class="lead dnp" id="sg-${l.id}"><div class="lhead"><div><b>${esc(l.name||'Unnamed')}</b> <span class="chip">DNP ×${l.tries}</span></div>${ph}</div>
+    <div class="meta">${l.first_day?`First called <b>${dshort(l.first_day)}</b> · `:''}${l.last_day?`last tried ${dshort(l.last_day)}`:'no date in notes'}</div>
+    ${l.last_note?`<div class="prev"><small class="hint">Last note</small> ${esc(l.last_note)}</div>`:''}
+    ${g.key==='call_again'&&l.say?`<div class="say">${esc(l.say)}</div>`:''}
+    <div class="row">${g.action==='unqualify'?`<button class="vb vb-low" onclick="sgUnqualify(${l.id})">Unqualify</button><button class="vb" onclick="sgDnp(${l.id})">One more try</button>`:
+      `<button class="vb vb-dnp" onclick="sgDnp(${l.id})">No pickup</button>`}<button class="vb ghost" onclick="openLead(${l.id})">Picked up</button></div></article>`}
+function renderDnp(){
+  if(!DNPG)return;
+  const G=k=>DNPG.find(g=>g.key===k)||{leads:[],key:k,action:'call'};
+  const now=G('call_again'),unq=G('unqualify'),tom=G('tomorrow');
+  const ord=a=>DNP_SORT==='old'?a:[...a].reverse();
+  document.getElementById('nDnp').textContent=now.leads.length;
+  document.getElementById('toDnp').innerHTML=ord(now.leads).map(l=>dnpCard(l,now)).join('')||'<div class="empty">No DNPs to retry today.</div>';
+  document.getElementById('dnpMore').innerHTML=
+    (unq.leads.length?`<details class="more"><summary>Unqualify: no pickup after 3 tries <span>${unq.leads.length}</span></summary>
+      <p class="hint">${esc(unq.rule||'')}</p>${unq.leads.length>1?`<button class="vb vb-low" onclick="unqualifyAll([${unq.leads.map(l=>l.id)}])">Unqualify all ${unq.leads.length}</button>`:''}
+      ${unq.leads.map(l=>dnpCard(l,unq)).join('')}</details>`:'')+
+    (tom.leads.length?`<details class="more"><summary>Already tried today <span>${tom.leads.length}</span></summary>
+      <p class="hint">They move back to the DNP list tomorrow.</p>${tom.leads.map(l=>dnpCard(l,tom)).join('')}</details>`:'')}
 function renderToday(){
   if(!TODAY)return;
   const all=[...TODAY.to_call,...TODAY.follow_up];
   document.getElementById('typeSeg').innerHTML=TYPES.map(([k,label])=>{const n=all.filter(l=>k==='all'||(k==='other'?typeOf(l).length===0:typeOf(l).includes(k))).length;
     return `<button class="${TYPE===k?'on':''}" onclick="setType('${k}')">${label} <span class="cnt">${n}</span></button>`}).join('');
-  const call=TODAY.to_call.filter(keep).sort(order), fol=TODAY.follow_up.filter(keep).sort(order);
+  const call=TODAY.to_call.filter(keep).sort(order), fol=TODAY.follow_up.filter(keep).sort((a,b)=>(a.verdict==='purple'?0:1)-(b.verdict==='purple'?0:1)||order(a,b));
   document.getElementById('nCall').textContent=call.length;document.getElementById('nFollow').textContent=fol.length;
   document.getElementById('toCall').innerHTML=call.map(l=>row(l,false)).join('')||`<div class="empty">${TYPE==='all'?'Everyone has been called. Press Fetch new leads.':'No leads with this message.'}</div>`;
   document.getElementById('toFollow').innerHTML=fol.map(l=>row(l,true)).join('')||'<div class="empty">No follow-ups due today.</div>';
+  renderDnp();
 }
 async function save(id,verdict){
   const remarks=document.getElementById('rm-'+id).value;
@@ -529,7 +569,40 @@ async function loadAds(){
   const ages=[...new Set(au.map(x=>x.age))], cell=(a,g)=>{const x=au.find(y=>y.age===a&&y.gender===g);if(!x)return'<td>–</td>';
     const c=x.cost_per_conv,cls=c==null?'bad':c<=avg*0.85?'good':c>=avg*1.5?'bad':'';
     return `<td class="${cls}" title="₹${fmt(x.spend)} spent, ${x.conversations} chats">${c==null?'no chats':'₹'+c}<small>${x.conversations} chats · ₹${fmt(x.spend)}</small></td>`};
+  BD=r;renderBD();renderHealth();renderSets();
   document.getElementById('audTable').innerHTML=`<thead><tr><th>Age</th><th>Women</th><th>Men</th></tr></thead><tbody>${ages.map(a=>`<tr><th>${a}</th>${cell(a,'female')}${cell(a,'male')}</tr>`).join('')}</tbody><tfoot><tr><th>Average</th><td colspan="2">₹${fmt(avg)} per chat</td></tr></tfoot>`;
+}
+let BD=null, BDDIM='placement';
+const BDL={placement:'Placement',region:'Region',device:'Device',hour:'Time of day'};
+function renderBD(){
+  const dims=Object.keys(BDL).filter(k=>(BD.breakdowns||{})[k]&&BD.breakdowns[k].length);
+  document.getElementById('bdPanel').hidden=!dims.length;if(!dims.length)return;
+  if(!dims.includes(BDDIM))BDDIM=dims[0];
+  document.getElementById('bdSeg').innerHTML=dims.map(k=>`<button class="${k===BDDIM?'on':''}" onclick="BDDIM='${k}';renderBD()">${BDL[k]}</button>`).join('');
+  let rows=[...BD.breakdowns[BDDIM]];if(BDDIM==='hour'){const o=['Morning','Afternoon','Evening','Night'];rows.sort((a,b)=>o.findIndex(x=>a.key.startsWith(x))-o.findIndex(x=>b.key.startsWith(x)))}
+  const tot=rows.reduce((t,r)=>t+r.spend,0)||1, chats=rows.reduce((t,r)=>t+r.conversations,0), avg=chats?tot/chats:null, mx=Math.max(...rows.map(r=>r.spend),1);
+  const shown=rows.slice(0,12);
+  document.getElementById('bdTable').innerHTML=`<thead><tr><th>${BDL[BDDIM]}</th><th>Spend</th><th>Share</th><th>Chats</th><th>Per chat</th><th>CTR</th></tr></thead><tbody>${shown.map(r=>{
+    const c=r.cost_per_conv,cls=c==null?(r.spend>=Math.max(100,tot*0.05)?'bad':''):avg&&c<=avg*0.85?'good':avg&&c>=avg*1.5?'bad':'';
+    return `<tr><td>${esc(r.key)}</td><td><span class="barc" style="width:${Math.round(40*r.spend/mx)}px"></span>₹${fmt(r.spend)}</td><td>${Math.round(100*r.spend/tot)}%</td><td>${r.conversations}</td><td class="${cls}">${c==null?'none':'₹'+fmt(c)}</td><td>${r.impressions?(100*r.clicks/r.impressions).toFixed(1)+'%':'–'}</td></tr>`}).join('')}</tbody>`+
+    `<tfoot><tr><th>Average</th><td>₹${fmt(Math.round(tot))}</td><td></td><td>${chats}</td><td>${avg?'₹'+fmt(Math.round(avg)):'–'}</td><td></td></tr></tfoot>`;
+  document.getElementById('bdHint').textContent=(rows.length>12?`Top 12 of ${rows.length} by spend. `:'')+'Chats are WhatsApp conversations Meta counted. Green is cheaper than your average, red is much dearer or spending with no chats.';
+}
+function renderHealth(){
+  const h=(BD.health||[]).filter(x=>x.ad_id);document.getElementById('hpPanel').hidden=!h.length;if(!h.length)return;
+  const rk=v=>{if(!v||v==='UNKNOWN')return'<span class="rk">n/a</span>';const t=v.toLowerCase().replace(/_/g,' ');return `<span class="rk ${t.startsWith('below')?'lo':t.startsWith('above')?'hi':''}">${esc(t.replace(' ranking',''))}</span>`};
+  const pc=(n,d)=>d?Math.round(100*n/d)+'%':'–';
+  document.getElementById('hpTable').innerHTML=`<thead><tr><th>Ad</th><th>Quality</th><th>Engagement</th><th>Conversion</th><th>CPM</th><th>CTR</th><th>Watched 25%</th><th>50%</th><th>75%</th><th>100%</th></tr></thead><tbody>${h.map(x=>
+    `<tr><td>${esc(x.name||x.ad_id)}</td><td>${rk(x.quality)}</td><td>${rk(x.engagement)}</td><td>${rk(x.conversion)}</td><td>₹${fmt(Math.round(x.cpm||0))}</td><td>${(x.ctr||0).toFixed(2)}%</td>${x.plays?`<td>${pc(x.p25,x.plays)}</td><td>${pc(x.p50,x.plays)}</td><td>${pc(x.p75,x.plays)}</td><td>${pc(x.p100,x.plays)}</td>`:'<td colspan="4">not a video</td>'}</tr>`).join('')}</tbody>`;
+}
+function renderSets(){
+  const a=BD.adsets||[],ch=BD.budget_changes||[];document.getElementById('asPanel').hidden=!a.length&&!ch.length;
+  const goal=g=>({CONVERSATIONS:'Conversations',LINK_CLICKS:'Link clicks',REACH:'Reach',IMPRESSIONS:'Impressions',LEAD_GENERATION:'Leads',THRUPLAY:'Video views'}[g]||String(g||'–').toLowerCase().replace(/_/g,' '));
+  const learn=l=>({LEARNING:'Learning',SUCCESS:'Done learning',FAIL:'Learning limited'}[l]||l||'–');
+  const tg=t=>{try{t=JSON.parse(t||'{}')}catch(e){return''}const g=t.geo_locations||{};return [t.age_min&&`Age ${t.age_min}-${t.age_max||'65+'}`,(g.cities||[]).map(c=>c.name).slice(0,3).join(', ')||(g.regions||[]).map(c=>c.name).slice(0,3).join(', ')||(g.countries||[]).join(', ')].filter(Boolean).join(' · ')};
+  document.getElementById('asTable').innerHTML=a.length?`<thead><tr><th>Ad set</th><th>Status</th><th>Daily budget</th><th>Goal</th><th>Learning</th><th>Who</th></tr></thead><tbody>${a.map(x=>
+    `<tr><td>${esc(x.name)}</td><td>${esc(String(x.status||'').toLowerCase())}</td><td>${x.daily_budget?'₹'+fmt(x.daily_budget):'–'}</td><td>${esc(goal(x.optimization_goal))}</td><td class="${x.learning==='FAIL'?'bad':''}">${esc(learn(x.learning))}</td><td>${esc(tg(x.targeting))}</td></tr>`).join('')}</tbody>`:'';
+  document.getElementById('bhist').innerHTML=ch.length?'Budget changes: '+ch.filter(c=>c.old!=null||ch.length===1).map(c=>`${dshort(c.day)}: ${c.old!=null?'₹'+fmt(c.old)+' → ':''}₹${fmt(c.new)}`).join(' · '):'';
 }
 function chart(days){
   if(!days.length)return '<div class="empty">No spend yet.</div>';

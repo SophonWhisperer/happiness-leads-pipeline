@@ -132,7 +132,7 @@ def fetch_whatsapp():
         added.append({"id": lid, "name": f["name"], "state": db.get(lid)["state"]})
     return {"added": added, "already_known": known, "named": named, "checked": len(found)}
 
-# "To call" = never called yet. DNPs wait for a later round; yellows aren't followed up from Today.
+# "To call" = never called yet. Follow up = purple, yellow and blue leads that are due (purple shown first).
 TO_CALL = ("new", "screened", "needs_review", "ready_to_call")
 FOLLOW = ("follow_up", "purple")
 
@@ -146,8 +146,28 @@ def today():
     due = lambda r: not r["next_action_at"] or r["next_action_at"] <= end
     # a lead you moved back to "To call" by hand shows up again even if it was called before
     to_call = [r for r in rows if r["state"] in TO_CALL and (r["attempts"] == 0 or r["state"] == "ready_to_call")]
-    follow = [r for r in rows if r["state"] in FOLLOW and r["verdict"] == "purple" and due(r)]
+    follow = [r for r in rows if r["state"] in FOLLOW and r["verdict"] in ("purple", "yellow", "blue") and due(r)]
+    for r in to_call:
+        r["say"] = say_line(r, "new")
+    for r in follow:
+        r["say"] = say_line(r, r["verdict"])
     return {"to_call": to_call, "follow_up": follow, "now": db.now()[:16]}
+
+def say_line(r, kind):
+    """One line of what to say, from the Call Planner's rules (no AI needed)."""
+    from swarm.agents import planner
+    try:
+        return planner.rule_line({"kind": kind, "notes": planner._last(r.get("call_remarks") or r.get("last_note")),
+                                  "ad_message": r.get("ad_message")}, None)
+    except Exception:
+        return ""
+
+def suggestions():
+    groups = suggest.dnp_suggestions(DBS["live"])
+    for g in groups:
+        for l in g["leads"]:
+            l["say"] = say_line(l, "dnp")
+    return groups
 
 def stamp():
     n = dt.datetime.now()
@@ -319,7 +339,7 @@ class H(BaseHTTPRequestHandler):
             return self.send({**ads_analysis.analyse(), "connected": bool(config.get("META_TOKEN")),
                               "sync_error": err, "last_sync": at})
         if u.path == "/api/suggestions":
-            return self.send({"groups": suggest.dnp_suggestions(DBS["live"]), "today": db.now()[:10]})
+            return self.send({"groups": suggestions(), "today": db.now()[:10]})
         if u.path == "/api/today":
             return self.send(today())
         if u.path == "/api/diagnose":
