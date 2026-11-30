@@ -133,6 +133,8 @@ def fetch_whatsapp():
             row = c.execute("select id, name from leads where phone=?", (db.norm_phone(f["phone"]),)).fetchone()
             if row:
                 known += 1
+                if f.get("ad_ref"):  # the ad card, for leads fetched before the app could read it
+                    c.execute("update leads set ad_ref=? where id=? and (ad_ref is null or ad_ref='')", (f["ad_ref"], row["id"]))
                 if f["name"] and not wa_desktop.real_name(row["name"]):  # fill names missing (or just a number) from earlier fetches
                     c.execute("update leads set name=?, name_key=? where id=?", (f["name"], db.name_key(f["name"]), row["id"]))
                     named += 1

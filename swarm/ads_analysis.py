@@ -4,7 +4,7 @@ Attribution: if a lead knows its ad (ad_id), use it. Otherwise split each lead a
 ran on the day it arrived, by each ad's share of that day's WhatsApp conversations (spend share if
 Meta reported none). Split leads are fractional, so per-ad counts are estimates and are labelled so.
 """
-import json, random, datetime as dt
+import json, random, re, datetime as dt
 from collections import defaultdict
 from pathlib import Path
 from . import config, db, meta_ads, meta_insights
@@ -55,20 +55,61 @@ def ensure_sample(path=None):
                           (ad_id, day, s, impr, int(impr / (1.2 + 0.08 * n)), clicks,
                            max(0, int(clicks * 0.25 * conv_rate)), round(1.2 + 0.08 * n, 2)))
 
+def _norm(t):
+    return " ".join((t or "").lower().split())
+
+def ad_keys(a):
+    """(strong, text) keys for one ad: ids and links are near-certain; headlines and texts can repeat across ads."""
+    try:
+        refs = json.loads(a.get("refs") or "[]")
+    except Exception:
+        refs = []
+    strong = {a["ad_id"]} | {r for r in refs if re.fullmatch(r"[0-9_]{8,}", r) or r.startswith("http")}
+    text = {_norm(x)[:40] for x in [a.get("title"), a.get("body")] + [r for r in refs if r not in strong] if x and len(_norm(x)) >= 10}
+    return strong, text
+
+def best_ad(ad_ref, ads):
+    """The one ad this WhatsApp ad card points to, or None if it matches none or several equally."""
+    ref = _norm(ad_ref)
+    scores = {}
+    for a in ads:
+        strong, text = ad_keys(a)
+        s = 10 * sum(1 for k in strong if k and k.lower() in ref) + sum(1 for k in text if k in ref)
+        if s:
+            scores[a["ad_id"]] = s
+    if not scores:
+        return None
+    top = max(scores.values())
+    winners = [k for k, v in scores.items() if v == top]
+    return winners[0] if len(winners) == 1 else None
+
 def match_ads(path=None):
     """Link leads to ads using the ad preview WhatsApp saved with the chat (headline or ad id)."""
     norm = lambda t: " ".join((t or "").lower().split())
     with db.conn(path) as c:
-        ads = [dict(r) for r in c.execute("select ad_id,name,title,body from ads where sample=0")]
+        ads = [dict(r) for r in c.execute("select * from ads where sample=0")]
         n = 0
         for l in c.execute("select id, ad_ref from leads where ad_ref is not null and (ad_id is null or ad_id='')").fetchall():
-            ref = norm(l["ad_ref"])
-            for a in ads:
-                keys = [a["ad_id"]] + [norm(a[k])[:40] for k in ("title", "body", "name") if a[k] and len(norm(a[k])) >= 8]
-                if any(k and k in ref for k in keys):
-                    c.execute("update leads set ad_id=? where id=?", (a["ad_id"], l["id"]))
+            hit = best_ad(l["ad_ref"], ads)
+            if hit:
+                c.execute("update leads set ad_id=? where id=?", (hit, l["id"]))
+                n += 1
+        # Each ad's own opening message: data/ad_tags.json maps a phrase in it to the ad's name or id,
+        # e.g. {"smile video": "Genuine Smile Video Ad"}. Matched against the first WhatsApp message.
+        f = Path(__file__).resolve().parent.parent / "data" / "ad_tags.json"
+        try:
+            tags = json.loads(f.read_text()) if f.exists() else {}
+        except Exception:
+            tags = {}
+        by = {a["ad_id"]: a["ad_id"] for a in ads} | {norm(a["name"]): a["ad_id"] for a in ads}
+        tags = {norm(k): by.get(norm(v)) for k, v in tags.items() if by.get(norm(v)) and len(norm(k)) >= 3}
+        if tags:
+            for l in c.execute("select id, ad_message from leads where ad_message is not null and (ad_id is null or ad_id='')").fetchall():
+                msg = norm(l["ad_message"])
+                hit = next((ad for k, ad in tags.items() if k in msg), None)
+                if hit:
+                    c.execute("update leads set ad_id=? where id=?", (hit, l["id"]))
                     n += 1
-                    break
     return n
 
 def analyse(path=None, today=None):

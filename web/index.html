@@ -6,7 +6,7 @@
 <title>Lead Pipeline</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap">
 <style>
-/* Layout: header + metric strip, then a horizontally scrolling board; side panel for add-leads, grader score and agent activity */
+/* Layout: header + metric strip, then a horizontally scrolling board; side panel for add-leads and agent activity */
 :root{
   --bg:#f6f5fa; --surface:#fff; --fg:#1d1a2b; --muted:#666079; --line:#e3e0ec; --accent:#6e4fc0;
   --purple:#b4a7d6; --purple-ink:#4b3590; --yellow:#ffe599; --yellow-ink:#6d5300;
@@ -273,7 +273,7 @@ details.more .lead{border:0;border-top:1px solid var(--line);border-radius:0;pad
 <section id="todayView" class="today">
   <div class="tcol"><h2>New <span id="nCall"></span></h2><p class="hint">New inquiries you haven't called yet. Call within the hour if you can.</p><div id="toCall" class="tlist"></div></div>
   <div class="tcol"><h2>Follow up <span id="nFollow"></span></h2><p class="hint">Due today. Purple (said they'll do it) first, then yellow and blue.</p><div id="toFollow" class="tlist"></div></div>
-  <div class="tcol"><h2>DNPs <span id="nDnp"></span></h2><p class="hint">No pickup yet, not tried today. Oldest first call at the top.</p><div id="toDnp" class="tlist"></div><div id="dnpMore"></div></div>
+  <div class="tcol"><h2>DNPs <span id="nDnp"></span></h2><p class="hint">No pickup yet, not tried today. Sorted by the day you first called them.</p><div id="toDnp" class="tlist"></div><div id="dnpMore"></div></div>
 </section>
 <section id="suggView" class="sugg" hidden><div id="suggBody" class="hint">Loading…</div></section>
 <section id="adsView" class="adsv" hidden>
@@ -315,7 +315,6 @@ details.more .lead{border:0;border-top:1px solid var(--line);border-radius:0;pad
       <div class="row"><button class="btn" onclick="paste()">Add leads</button></div>
       <div class="out" id="pasteOut"></div>
     </div>
-    <div class="panel"><h3>Grader vs your grades</h3><div id="grader" class="hint">Loading…</div></div>
     <div class="panel"><h3>Agent activity</h3><div class="feed" id="feed"></div></div>
   </aside>
 </main>
@@ -368,14 +367,6 @@ async function load(){
     bd.innerHTML=html;bd.dataset.html=html;bd.querySelectorAll('.col').forEach(c=>c.scrollTop=top[c.dataset.col]||0)}
   document.getElementById('feed').innerHTML=r.recent.map(e=>`<div><time>${e.at.slice(11,16)}</time><span><span class="agent">${AGENT[e.agent]||esc(e.agent)}</span> · ${esc(e.name||'lead '+e.lead_id)}: ${e.from_state?esc(e.from_state)+' → ':''}${esc(e.to_state)}</span></div>`).join('');
 }
-async function loadGrader(){
-  const g=await fetch('/api/grader').then(r=>r.json());
-  if(!g.n){document.getElementById('grader').textContent='Run scripts/eval_grader.py to score the grader.';return}
-  const o=['purple','yellow','unqualified','dnp'];
-  document.getElementById('grader').innerHTML=`<div><b>${Math.round(g.accuracy*100)}%</b> match on your ${g.n} graded leads · ${g.registered_caught_as_purple} registrations graded purple</div>
-  <table class="cm"><tr><th>You \\ Agent</th>${o.map(x=>`<th>${x}</th>`).join('')}</tr>${o.map(a=>`<tr><th>${a}</th>${o.map(b=>`<td class="${a===b?'d':''}">${g.confusion[a][b]}</td>`).join('')}</tr>`).join('')}</table>
-  <div class="hint">Graded from your call remarks with the ${g.brain==='rules'?'offline rules':'Claude'} grader.</div>`;
-}
 const COLS=['New','To call','Did not pick','Graded','Follow-up','Registered','Closed'];
 let DRAG=null;
 function dragOver(e){e.preventDefault();e.currentTarget.classList.add('drop')}
@@ -400,7 +391,7 @@ async function openLead(id,msg){
   el.dataset.id=id;
   el.innerHTML=`<div class="row" style="justify-content:space-between"><h3>${esc(l.name||'Unnamed')}</h3><button class="btn ghost" onclick="drawer.hidden=true">Close</button></div>
   <div>${l.phone.startsWith('lid:')?'Number hidden by WhatsApp':`<a class="phone" href="tel:+91${esc(l.phone)}">+91 ${esc(l.phone.replace(/(\d{5})(\d{5})/,'$1 $2'))}</a>`} · asked ${esc((l.inquiry_at||'').replace('T',' '))}</div>
-  <div>${chip(vkey(l))} ${l.human_verdict&&l.human_verdict!==l.verdict?`<span class="chip">your grade: ${esc(l.human_verdict)}</span>`:''} <span class="chip">${here}</span></div>
+  <div>${chip(vkey(l))} <span class="chip">${here}</span></div>
   ${l.ad_message?`<div><small class="hint">Their message</small><br>${esc(l.ad_message)}</div>`:''}
   <div><small class="hint">Notes, newest first</small>${l.call_remarks?`<ol class="notes">${l.call_remarks.split(/\s*-----\s*/).filter(x=>x.trim()).map(n=>`<li>${esc(n)}</li>`).join('')}</ol>`:'<div class="hint">No notes yet.</div>'}</div>
   <div class="edit"><small class="hint">Latest update (they called back, asked for a date…)</small>
@@ -504,7 +495,7 @@ function renderDnp(){
   if(!DNPG)return;
   const G=k=>DNPG.find(g=>g.key===k)||{leads:[],key:k,action:'call'};
   const now=G('call_again'),unq=G('unqualify'),tom=G('tomorrow');
-  const ord=a=>DNP_SORT==='old'?a:[...a].reverse();
+  const ord=a=>SORT==='old'?a:[...a].reverse();
   document.getElementById('nDnp').textContent=now.leads.length;
   document.getElementById('toDnp').innerHTML=ord(now.leads).map(l=>dnpCard(l,now)).join('')||'<div class="empty">No DNPs to retry today.</div>';
   document.getElementById('dnpMore').innerHTML=
@@ -717,7 +708,7 @@ async function askChat(q){const inp=document.getElementById('chatq');q=(q||inp.v
   const log=document.getElementById('chatlog');log.insertAdjacentHTML('beforeend',`<div class="me">${esc(q)}</div><div class="ai wait">Thinking with your latest numbers…</div>`);log.scrollTop=log.scrollHeight;
   const r=await fetch('/api/chat',{method:'POST',body:JSON.stringify({q,history:CHAT})}).then(r=>r.json()).catch(()=>({answer:'The app is not running.'}));
   const w=log.querySelector('.ai.wait');w.classList.remove('wait');w.textContent=r.answer;CHAT.push({role:'aparna',text:q},{role:'analyst',text:r.answer});log.scrollTop=log.scrollHeight}
-setView('today');loadGrader();timer=setInterval(load,1500);
+setView('today');timer=setInterval(load,1500);
 </script>
 </body>
 </html>
