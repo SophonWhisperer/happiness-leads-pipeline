@@ -170,8 +170,10 @@ textarea{width:100%;min-height:90px;border:1px solid var(--line);border-radius:8
 .ops{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:12px;color:var(--muted)}
 .opsag{border:1px solid var(--line);border-radius:999px;padding:4px 11px;background:var(--surface);color:var(--fg);font-size:12px}
 .opsag.next{border-style:dashed;color:var(--muted)}
-.opsag::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--green-ink);margin-right:6px;vertical-align:1px}
+.opsag::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--muted);opacity:.5;margin-right:6px;vertical-align:1px}
 .opsag.next::before{background:var(--line)}
+.opsag.live{border-color:var(--accent);color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 18%,transparent);animation:pulse 1.4s ease-in-out infinite;--c:var(--accent)}
+.opsag.live::before{background:var(--accent);opacity:1}
 .swlog{display:grid;gap:5px;max-height:min(58vh,520px);overflow-y:auto;font-size:12px;align-content:start}
 .swlog div{display:grid;grid-template-columns:38px 1fr;gap:6px;animation:fadein .35s}
 .swlog time{color:var(--muted);font-variant-numeric:tabular-nums}
@@ -234,7 +236,7 @@ textarea{width:100%;min-height:90px;border:1px solid var(--line);border-radius:8
     <div class="map" id="map"><svg class="links" id="links" viewBox="0 0 100 100" preserveAspectRatio="none"></svg><span class="maptag" id="maptag"></span></div>
     <div class="panel"><h3>Swarm log</h3><div id="swlog" class="swlog"><div class="hint" style="display:block">Press Diagnose to start.</div></div></div>
   </div>
-  <div class="ops"><span>Always-on agents:</span><span class="opsag">Intake</span><span class="opsag">Triage</span><span class="opsag">Grader</span><span class="opsag">Follow-up</span><span class="opsag next">Creative (next iteration)</span></div>
+  <div class="ops"><span>Always-on agents:</span><span class="opsag" id="op-intake">Intake</span><span class="opsag" id="op-triage">Triage</span><span class="opsag" id="op-grader">Grader</span><span class="opsag" id="op-followup">Follow-up</span><span class="opsag next">Creative (next iteration)</span></div>
   <div id="planOut" class="plan"></div>
 </section>
 <section id="todayView" class="today">
@@ -527,7 +529,13 @@ function swarmOpen(){
     map.insertAdjacentHTML('beforeend',Object.entries(SW).map(([k,a])=>`<button class="ag idle" id="ag-${k}" style="left:${a.x}%;top:${a.y}%;--c:${a.c}" onclick="agentInfo('${k}')">
       <div class="top"><span class="ic" style="background:${a.c}">${a.i}</span><b>${k==='conductor'?'Conductor':k==='insights'?'Lead Insights':k==='ads'?'Ads Analyst':k==='planner'?'Call Planner':'Reviewer'}</b><span class="st">idle</span></div>
       <div class="ln"></div></button>`).join(''))}
-  pollSwarm()}
+  pollSwarm();pollOps()}
+let OPT=null;
+async function pollOps(){clearTimeout(OPT);if(VIEW!=='swarm')return;
+  try{const r=await fetch('/api/ops').then(r=>r.json());
+    ['intake','triage','grader','followup'].forEach(k=>{const el=document.getElementById('op-'+k);if(!el)return;el.classList.toggle('live',!!r[k]);
+      el.title=r[k]?`Working: moved a lead to ${r[k].to} at ${r[k].at.slice(11,16)}`:'Idle'})}catch(e){}
+  OPT=setTimeout(pollOps,2000)}
 async function diagnose(){
   const demo=document.getElementById('demoMode').checked, b=document.getElementById('diagBtn');
   const r=await fetch('/api/diagnose',{method:'POST',body:JSON.stringify({demo})}).then(r=>r.json());

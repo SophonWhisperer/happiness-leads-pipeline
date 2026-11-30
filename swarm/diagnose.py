@@ -175,6 +175,22 @@ def replay(run, rec, target=None):
         elif e["kind"] == "plan":
             run.finish(e["plan"], record=False)
 
+OPS = {"intake": "intake", "whatsapp": "intake", "whatsapp fetch": "intake", "you (pasted)": "intake", "triage": "triage", "grader": "grader", "followup": "followup"}
+
+def ops_activity(path=None, seconds=20):
+    """Which always-on agents wrote to the events log in the last few seconds, and what they did last."""
+    since = (db.now_dt() - dt.timedelta(seconds=seconds)).isoformat(timespec="seconds")
+    out = {}
+    try:
+        with db.conn(path) as c:
+            for r in c.execute("select agent, to_state, at from events where at>=? order by at", (since,)):
+                k = OPS.get(r["agent"])
+                if k:
+                    out[k] = {"at": r["at"], "to": r["to_state"]}
+    except Exception:
+        pass
+    return out
+
 def view(since=0):
     r = CURRENT["run"]
     return r.view(since) if r else {"idle": True, "llm": llm.backend(),

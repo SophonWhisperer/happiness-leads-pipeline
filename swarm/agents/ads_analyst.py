@@ -2,12 +2,18 @@
 numbers into a few ranked changes with the steps to make them in Ads Manager. Read-only: it never
 changes a campaign. Numbers come from swarm/ads_analysis.py; Claude (if connected) ranks and explains."""
 from pathlib import Path
-from .. import config, llm, ads_analysis, meta_ads, meta_csv
+from .. import config, db, llm, ads_analysis, meta_ads, meta_csv
+
+def real_ads(path=None):
+    meta_csv.init(path)
+    with db.conn(path) as c:
+        return c.execute("select count(*) from ads where sample=0").fetchone()[0]
 
 CSV = Path(__file__).resolve().parent.parent.parent / "data" / "meta_ads.csv"
 
 STEPS = {"budget": "Ads Manager → Campaigns → tick the campaign → Edit → Budget.",
          "creative": "Ads Manager → Ads → tick the ad → toggle it off, or Duplicate it and swap the image or text.",
+         "audience": "Ads Manager → Ad sets → tick the ad set → Edit → Audience → Age / Gender.",
          "ops": "No Ads Manager change: this one is about calling."}
 
 def run(path=None, say=lambda *a: None, brief=None, phase="numbers", data=None):
@@ -18,20 +24,27 @@ def run(path=None, say=lambda *a: None, brief=None, phase="numbers", data=None):
                 meta_ads.sync(path=path)
             except Exception as e:
                 say(f"Meta sync failed, using the last numbers ({str(e)[:60]})")
+        elif real_ads(path):
+            say(f"Using your imported Ads Manager export ({real_ads(path)} ads)")
         elif CSV.exists():
-            say("Reading your Ads Manager export (data/meta_ads.csv)")
+            say("Importing your Ads Manager export (data/meta_ads.csv)")
             try:
                 meta_csv.import_file(CSV, path)
             except Exception as e:
                 say(f"Couldn't read the export ({str(e)[:80]})")
-        else:
+        if not config.get("META_TOKEN") and not real_ads(path):
             ads_analysis.ensure_sample(path)
             say("No Meta data yet: using the labelled sample ads")
         a = ads_analysis.analyse(path)
         s = a["summary"]
         say(f"₹{s['spend']:,} spent, {s['leads']} leads, ₹{s['cost_per_purple'] or '–'} per purple lead")
+        for r in (a.get("audience") or [])[:1]:
+            say(f"Audience: {r.get('gender', '')} {r.get('age', '')} costs ₹{r.get('cost_per_conv') or '–'} per chat")
         for ad in a["ads"][:3]:
-            say(f"{ad['name']}: ₹{ad['cost_per_purple'] or '–'} per purple, click rate {ad['ctr'] or '–'}%, frequency {ad['frequency'] or '–'}")
+            say(f"{ad['name']}: ₹{ad['cost_per_purple'] or '–'} per purple lead"
+                + (f", click rate {ad['ctr']}%" if ad.get("ctr") else "")
+                + (f", ₹{ad['cost_per_conv']} per chat" if ad.get("cost_per_conv") else "")
+                + (f", frequency {ad['frequency']}" if ad.get("frequency") else ""))
         return a
     a = data
     recs = [{**r, "steps": STEPS.get(r["kind"], "")} for r in a["recommendations"]]
@@ -47,7 +60,7 @@ def run(path=None, say=lambda *a: None, brief=None, phase="numbers", data=None):
                 "The goal is more registrations per rupee, so judge ads by cost per purple lead, not cost per message. "
                 "Only recommend; never claim to have changed anything. Use only the numbers given. "
                 "Meta rules: no health claims (no 'cure', 'treat', 'anxiety-free').",
-                f"Summary: {a['summary']}\nAds: {table}\nRule-based suggestions: {[{k: r[k] for k in ('kind', 'title', 'why')} for r in recs]}\n"
+                f"Summary: {a['summary']}\nAds: {table}\nAudience by age and gender: {(a.get('audience') or [])[:12]}\nRule-based suggestions: {[{k: r[k] for k in ('kind', 'title', 'why')} for r in recs]}\n"
                 f"Lead Insights brief: {brief}\n\nReturn {{\"recs\": [3 to 5 items, most valuable first: "
                 f"{{\"kind\": \"budget|creative|targeting|ops\", \"title\": \"short action\", \"why\": \"the numbers behind it\", "
                 f"\"steps\": \"exact clicks in Ads Manager, or what to do\"}}]}}", max_tokens=1500)

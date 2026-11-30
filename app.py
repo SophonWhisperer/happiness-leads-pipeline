@@ -326,6 +326,8 @@ class H(BaseHTTPRequestHandler):
             return self.send(today())
         if u.path == "/api/diagnose":
             return self.send(diagnose.view(float(q.get("since", 0) or 0)))
+        if u.path == "/api/ops":
+            return self.send(diagnose.ops_activity(DBS["live"]))
         m = re.fullmatch(r"/api/diagnose/agent/(\w+)", u.path)
         if m:
             r = diagnose.CURRENT["run"]
