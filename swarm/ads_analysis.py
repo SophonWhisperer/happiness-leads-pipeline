@@ -298,11 +298,11 @@ def recommend(ads, summary, days, daily, leads, today, audience=(), info=None):
     if len(ranked) >= 2:
         best, worst = ranked[0], ranked[-1]
         if worst["cost_per_purple"] >= 1.4 * best["cost_per_purple"]:
-            add("creative", f"Move budget from “{worst['name']}” to “{best['name']}”",
+            add("budget", f"Move budget from “{worst['name']}” to “{best['name']}”",
                 f"₹{best['cost_per_purple']} per purple lead vs ₹{worst['cost_per_purple']}. Same money, about {round(worst['cost_per_purple'] / best['cost_per_purple'], 1)}× the purple leads.", 2)
     for a in active:
         if avg_cpp and a["spend"] >= 0.15 * summary["spend"] and (a["purple"] < 0.5 or (a["cost_per_purple"] or 0) >= 1.6 * avg_cpp):
-            add("creative", f"Pause or replace “{a['name']}”",
+            add("budget", f"Pause or replace “{a['name']}”",
                 (f"₹{a['spend']} spent; {a['exact']} leads came from it (from the ad card on their WhatsApp chat) and {a['exact_purple']} turned purple, against ₹{avg_cpp} per purple lead overall."
                  if a.get("exact_reached", 0) >= 8 else f"₹{a['spend']} spent, {a['purple']} purple leads (estimated) against ₹{avg_cpp} per purple lead overall."), 2)
 
@@ -333,15 +333,18 @@ def recommend(ads, summary, days, daily, leads, today, audience=(), info=None):
     paid = [a for a in sure if a["exact_purple"] >= 2 and a["cost_per_purple"]]
     if len(sure) >= 2 and paid:
         best = min(paid, key=lambda a: a["cost_per_purple"])
-        add("creative", f"“{best['name']}” brings purple leads cheapest",
+        add("budget", f"“{best['name']}” brings purple leads cheapest",
             f"₹{fmt_inr(best['cost_per_purple'])} per purple lead; {best['exact_purple']} purple from {best['exact_reached']} reached leads "
             f"({round(100 * best['exact_purple'] / best['exact_reached'])}%), counted from the ad card on each WhatsApp chat. "
             "Give it the biggest share of the budget and make the next creative a variation of it.", 1)
+    unq = []
     for a in (sure if summary.get("attribution") == "direct" else []):
         called = a["leads"] - a["dnp"] - a["not_called"]
         if called >= 4 and a["unqualified"] / called > 0.55:
-            add("creative", f"“{a['name']}” draws many unqualified leads",
-                f"{round(100 * a['unqualified'] / called)}% of reached leads were unqualified. Say “₹{int(DONATION)} donation” in the ad copy to filter free-program seekers.", 3)
+            unq.append(f"“{a['name']}” {round(100 * a['unqualified'] / called)}%")
+    if unq:  # one suggestion for all of them: it's the same fix
+        add("creative", "Say “₹3,000 donation” in the ad text" if len(unq) > 1 else f"{unq[0].rsplit(' ', 1)[0]} draws many unqualified leads",
+            f"Share of reached leads that were unqualified: {', '.join(unq)}. Many expected a free program; stating the donation filters them out before they message.", 3)
 
     # 5b. Meta's own delivery: a cheap creative starved of budget, the budget not being spent, weak audiences.
     recent_days = sorted({d["day"] for d in daily if d["day"] <= today})[-7:]
@@ -359,7 +362,7 @@ def recommend(ads, summary, days, daily, leads, today, audience=(), info=None):
                 f"₹{a['cost_per_conv']} per chat vs ₹{cpc_avg} average, yet about {a['purple']} purple of {a['leads']} leads"
                 f" (₹{a['cost_per_purple'] or '–'} per purple vs ₹{avg_cpp}). Cheap chats aren't serious ones: don't scale it.", 2)
         elif cheap and rspend[a["ad_id"]] / rtot < 0.1:
-            add("creative", f"Give “{a['name']}” its own budget",
+            add("budget", f"Give “{a['name']}” its own budget",
                 f"It brings WhatsApp chats at ₹{a['cost_per_conv']} each vs ₹{cpc_avg} on average, but Meta gave it only "
                 f"{round(100 * rspend[a['ad_id']] / rtot)}% of the last 7 days' spend. Duplicate it into its own ad set (₹100-150/day) so it keeps running.", 1)
     if info and (info["budget_changes"] or info["adsets"] or info["breakdowns"] or info["health"]):

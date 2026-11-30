@@ -594,7 +594,7 @@ async function loadAds(){
   RECS=r.recommendations;
   const GROUPS=[['budget','Budget and delivery'],['creative','Creatives'],['audience','Who sees the ads'],['ops','Calling']];
   document.getElementById('recs').innerHTML=GROUPS.map(([k,t])=>{const xs=r.recommendations.filter(x=>(x.kind===k)||(k==='audience'&&x.kind==='targeting'));
-    return xs.length?`<div class="recgrp"><h4>${t} · ${xs.length}</h4>${xs.map(x=>`<details class="rec p${x.priority}"><summary><div><b>${esc(x.title)}</b>${(x.actions||[]).length?`<div class="qas">${x.actions.map((a,j)=>`<button class="qa ${j===0&&a.agent==='CR'?'go':''}" onclick="event.preventDefault();quick(${RECS.indexOf(x)},${j})"><span class="qb ag-${a.agent}">${a.agent}</span>${esc(a.label)}</button>`).join('')}</div>`:''}</div></summary><p>${esc(x.why)}</p>${x.steps?`<p>How: ${esc(x.steps)}</p>`:''}</details>`).join('')}</div>`:''}).join('')||'<div class="empty">Nothing to change today.</div>';
+    return xs.length?`<div class="recgrp"><h4>${t} · ${xs.length}</h4>${xs.map(x=>`<details class="rec p${x.priority}"><summary><div><b>${esc(x.title)}</b>${(x.actions||[]).length?`<div class="qas">${x.actions.map((a,j)=>`<button class="qa ${j===0?'go':''}" onclick="event.preventDefault();quick(${RECS.indexOf(x)},${j})"><span class="qb ag-${a.agent}">${a.agent}</span>${esc(a.label)}</button>`).join('')}</div>`:''}</div></summary><p>${esc(x.why)}</p>${x.steps?`<p>How: ${esc(x.steps)}</p>`:''}</details>`).join('')}</div>`:''}).join('')||'<div class="empty">Nothing to change today.</div>';
   renderLaunched(r.launched||[]);fwSet(['data','insight'].concat((r.launched||[]).some(l=>l.leads)?['leads']:[],(r.launched||[]).some(l=>l.winner!=null)?['result']:[]));
   document.getElementById('syncBtn').hidden=!r.connected;
   const au=r.audience||[], avg=m.cost_per_conv;document.getElementById('audPanel').hidden=!au.length;
@@ -611,8 +611,8 @@ function renderLaunched(ls){const el=document.getElementById('launched');if(!el)
 const flyp=()=>document.getElementById('flyPanel');
 function quick(i,j){const r=RECS[i],a=r.actions[j];
   if(a.do==='calls'){setView('today');return}
-  if(a.do==='steps'){const p=flyp();p.hidden=false;p.innerHTML=`<div class="head"><div class="av ag-AA">AA</div><div><b>Ads Analyst</b><div class="hint">${esc(r.title)}</div></div><button class="btn ghost" style="margin-left:auto" onclick="flyp().hidden=true">Close</button></div>
-    <p>${esc(r.why)}</p><div class="howto"><b>Steps in Ads Manager</b><ol>${String(r.steps).split(/\s*→\s*|\.\s+/).filter(Boolean).map(s=>`<li>${esc(s)}</li>`).join('')}</ol></div><p class="hint">Nothing changes until you do it in Ads Manager.</p>`;return}
+  if(a.do==='steps'){const p=flyp();p.hidden=false;p.innerHTML=`<div class="head"><div class="av ag-AA">AA</div><div><b>Ads Analyst · ${esc(a.label)}</b><div class="hint">${esc(r.title)}</div></div><button class="btn ghost" style="margin-left:auto" onclick="flyp().hidden=true">Close</button></div>
+    <p>${esc(r.why)}</p><div class="howto"><b>Steps in Ads Manager</b><ol>${String(a.steps||r.steps).split(/\s*→\s*|\.\s+/).filter(Boolean).map(s=>`<li>${esc(s)}</li>`).join('')}</ol></div><p class="hint">Nothing changes until you do it in Ads Manager.</p>`;return}
   runAgent(a.do,a.ad,r.title)}
 async function runAgent(kind,ad,why){
   const r=await fetch('/api/flywheel/run',{method:'POST',body:JSON.stringify({do:kind,ad})}).then(r=>r.json());
