@@ -57,6 +57,9 @@ def sync(since="2026-11-15", until=None, path=None):
     with db.conn(path) as c:
         c.execute("delete from ads where sample=1")
         c.execute("delete from ad_daily where ad_id like 'sample-%'")
+        # The live API replaces any CSV import, so creatives aren't counted twice.
+        c.execute("delete from ads where ad_id like 'csv:%'")
+        c.execute("delete from ad_daily where ad_id like 'csv:%'")
         for r in rows:
             conv = sum(int(float(a["value"])) for a in r.get("actions", []) if a["action_type"] == CONV)
             c.execute("insert or replace into ad_daily values(?,?,?,?,?,?,?,?)",

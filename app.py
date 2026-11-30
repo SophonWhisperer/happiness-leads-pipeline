@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 from swarm import config, db
 from swarm.agents import triage
-from swarm import wa_desktop, meta_ads, ads_analysis, suggest
+from swarm import wa_desktop, meta_ads, ads_analysis, suggest, meta_csv
 
 DBS = {"live": str(ROOT / "data" / "leads.db"), "replay": str(ROOT / "data" / "replay.db")}
 config.DB_PATH = DBS["live"]
@@ -263,6 +263,21 @@ def edit_lead(which, lid, body):
         db.log(c, lid, "you (edited)", l["state"], l["state"], shown)
     return {"ok": True, "changed": [k for k in shown]}
 
+def auto_csv():
+    """A Meta export saved as data/meta_ads.csv is loaded once, and again whenever the file changes."""
+    f = ROOT / "data" / "meta_ads.csv"
+    if not f.exists():
+        return
+    stamp_file = ROOT / "data" / ".meta_ads.imported"
+    mt = str(f.stat().st_mtime)
+    if stamp_file.exists() and stamp_file.read_text() == mt:
+        return
+    try:
+        meta_csv.import_file(f, DBS["live"])
+        stamp_file.write_text(mt)
+    except meta_csv.CsvError as e:
+        print("data/meta_ads.csv skipped:", e)
+
 def start_replay(speed):
     if REPLAY["proc"] and REPLAY["proc"].poll() is None:
         REPLAY["proc"].terminate()
@@ -287,6 +302,12 @@ class H(BaseHTTPRequestHandler):
         u = urlparse(self.path)
         q = {k: v[0] for k, v in parse_qs(u.query).items()}
         which = q.get("db", "live") if q.get("db") in DBS else "live"
+        m = re.fullmatch(r"/creatives/([\w.-]+\.(png|jpg|jpeg|webp))", u.path)
+        if m:  # her ad images, kept locally in data/creatives (not in git)
+            f = ROOT / "data" / "creatives" / m.group(1)
+            if f.is_file():
+                return self.send(f.read_bytes(), ctype="image/" + ("jpeg" if m.group(2) in ("jpg", "jpeg") else m.group(2)))
+            return self.send({"error": "not found"}, 404)
         if u.path in ("/", "/index.html"):
             return self.send((ROOT / "web" / "index.html").read_bytes(), ctype="text/html; charset=utf-8")
         if u.path == "/api/board":
@@ -296,6 +317,7 @@ class H(BaseHTTPRequestHandler):
             return self.send(lead_detail(which, int(m.group(1))))
         if u.path == "/api/ads":
             if not config.get("META_TOKEN"):
+                auto_csv()
                 ads_analysis.ensure_sample()
             return self.send({**ads_analysis.analyse(), "connected": bool(config.get("META_TOKEN"))})
         if u.path == "/api/suggestions":
@@ -310,9 +332,15 @@ class H(BaseHTTPRequestHandler):
     def do_POST(self):
         u = urlparse(self.path)
         n = int(self.headers.get("Content-Length") or 0)
-        body = json.loads(self.rfile.read(n) or b"{}")
+        raw = self.rfile.read(n)
+        body = {} if "csv" in (self.headers.get("Content-Type") or "") else json.loads(raw or b"{}")
         if u.path == "/api/leads":
             return self.send(paste_leads(body.get("text", "")))
+        if u.path == "/api/ads/import":  # raw CSV body from the Ads tab's "Import Meta CSV" button
+            try:
+                return self.send(meta_csv.import_text(raw.decode("utf-8-sig", "replace")))
+            except meta_csv.CsvError as e:
+                return self.send({"error": str(e)})
         if u.path == "/api/ads/sync":
             try:
                 return self.send(meta_ads.sync())

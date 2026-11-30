@@ -59,6 +59,9 @@ aside{display:grid;gap:14px;align-content:start}
 .sg h2{font:600 17px var(--display);margin:0}.sg .cnt{color:var(--muted);font-weight:500}
 .sglist{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px}
 .sg .why{font-size:13px}.sg.tomorrow .lead{opacity:.75}
+#audTable{max-width:560px}#audTable td small{display:block;color:var(--muted);font-size:11px}
+#audTable td.good{background:rgba(60,160,90,.16)}#audTable td.bad{background:rgba(210,70,70,.14)}
+label.btn{cursor:pointer}
 .drawer .notes{margin:4px 0 0;padding-left:18px;display:grid;gap:4px}
 .drawer .notes li:first-child{font-weight:600}
 .drawer .edit{display:grid;gap:8px;border:1px solid var(--line);border-radius:8px;padding:10px}
@@ -104,7 +107,7 @@ textarea{width:100%;min-height:90px;border:1px solid var(--line);border-radius:8
 .adt th{font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);text-align:right;padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
 .adt td{text-align:right;padding:8px;border-bottom:1px solid var(--line);white-space:nowrap}
 .adt th:first-child,.adt td:first-child{text-align:left}
-.cr{display:flex;gap:8px;align-items:center;white-space:normal;min-width:180px}.cr img{width:36px;height:36px;object-fit:cover;border-radius:6px}
+.cr{display:flex;gap:8px;align-items:center;white-space:normal;min-width:180px}.cr img{width:52px;height:52px;object-fit:cover;border-radius:6px}
 .cr small{display:block;color:var(--muted);font-size:11px}
 .recs{position:sticky;top:12px}
 .rec{border-left:3px solid var(--line);padding:6px 0 6px 10px;display:grid;gap:3px;margin-bottom:8px}
@@ -170,9 +173,12 @@ textarea{width:100%;min-height:90px;border:1px solid var(--line);border-radius:8
       <div class="legend"><span><i class="sw sw-spend"></i>Spend (₹)</span><span><i class="sw sw-purple"></i>Purple leads</span></div></div>
     <div class="panel"><h3>By creative</h3><div class="tablewrap"><table class="adt" id="adsTable"></table></div>
       <p class="hint" id="adsAttr"></p></div>
+    <div class="panel" id="audPanel" hidden><h3>Who is messaging: cost per WhatsApp chat</h3><div class="tablewrap"><table class="adt" id="audTable"></table></div>
+      <p class="hint">Meta's numbers by age and gender. Green is cheaper than your average, red is much dearer.</p></div>
   </div>
   <aside class="panel recs"><div class="row" style="justify-content:space-between;align-items:center"><h3>Recommendations</h3>
-    <button class="btn ghost" id="syncBtn" onclick="syncAds()">Refresh from Meta</button></div>
+    <span class="row"><button class="btn ghost" id="syncBtn" onclick="syncAds()">Refresh from Meta</button>
+    <label class="btn ghost" title="Ads Manager > Reports > Export, ad level, broken down by day, age and gender">Import Meta CSV<input type="file" accept=".csv,text/csv" hidden onchange="importCsv(this)"></label></span></div>
     <div class="out" id="syncOut"></div>
     <div id="recs"></div>
     <p class="hint">Suggestions only. Nothing changes in Ads Manager unless you do it.</p></aside>
@@ -380,27 +386,39 @@ async function fetchWA(){
   b.disabled=false;o.textContent=r.error?r.error:`${r.added.length} new lead${r.added.length===1?'':'s'} · ${r.already_known} already known`+(r.named?` · ${r.named} names filled in`:'');
   if(VIEW==='today')loadToday();load();
 }
-const KIND={budget:'Budget',creative:'Creative',ops:'Calling'};
+const KIND={budget:'Budget',creative:'Creative',ops:'Calling',audience:'Audience'};
+const dshort=d=>new Date(d+'T00:00').toLocaleDateString('en-IN',{day:'numeric',month:'short'});
 const fmt=n=>n==null?'–':Number(n).toLocaleString('en-IN');
 async function loadAds(){
   const r=await fetch('/api/ads').then(r=>r.json()), m=r.summary;
   const note=document.getElementById('adsNote');
-  note.hidden=!m.sample; note.innerHTML='Showing <b>sample creatives</b>: your real daily spend from the Budget tab, split across three made-up ads. Connect Meta (settings.env) and press Refresh to see your real creatives.';
+  note.hidden=!m.sample&&m.source!=='csv';
+  const span=r.days.filter(d=>d.spend).map(d=>d.day);
+  note.innerHTML=m.sample?'Showing <b>sample creatives</b>: your real daily spend from the Budget tab, split across three made-up ads. Press <b>Import Meta CSV</b> or connect Meta to see your real creatives.':
+    `From your <b>Meta CSV export</b>${span.length?`, ${dshort(span[0])} to ${dshort(span[span.length-1])}`:''}. Import a newer export to update it.`;
   document.getElementById('adsTiles').innerHTML=[['Spend','₹'+fmt(m.spend)],['Leads',fmt(m.leads)],['Purple',fmt(m.purple)],['Registered',fmt(m.registered)],
     ['Per lead','₹'+fmt(m.cost_per_lead)],['Per purple lead','₹'+fmt(m.cost_per_purple),1],['Donations',`₹${fmt(m.revenue)}`],['ROI',m.roi==null?'–':m.roi+'%',1]]
     .map(([k,v,key])=>`<div class="metric ${key?'key':''}"><b>${v}</b><span>${k}</span></div>`).join('');
   document.getElementById('adsChart').innerHTML=chart(r.days.filter(d=>d.day<=r.today));
-  const est=m.attribution!=='direct';
-  document.getElementById('adsTable').innerHTML=`<thead><tr><th>Creative</th><th>Spend</th><th>CTR</th><th>Freq.</th><th>Chats</th><th>Leads${est?'*':''}</th><th>Purple${est?'*':''}</th><th>Unqual.${est?'*':''}</th><th>DNP${est?'*':''}</th><th>Per purple</th><th>Quality</th><th>ROI</th></tr></thead><tbody>${
+  const est=m.attribution!=='direct', noCtr=r.ads.every(a=>!a.ctr);
+  document.getElementById('adsTable').innerHTML=`<thead><tr><th>Creative</th><th>Spend</th>${noCtr?'':'<th>CTR</th>'}<th>Freq.</th><th>Chats</th><th>Per chat</th><th>Leads${est?'*':''}</th><th>Purple${est?'*':''}</th><th>Unqual.${est?'*':''}</th><th>DNP${est?'*':''}</th><th>Per purple</th><th>Quality</th><th>ROI</th></tr></thead><tbody>${
     r.ads.map(a=>`<tr><td class="cr">${a.thumbnail?`<img src="${esc(a.thumbnail)}" alt="">`:''}<span>${esc(a.name)}<small>${esc(a.status||'')}</small></span></td>
-      <td>₹${fmt(a.spend)}</td><td>${a.ctr??'–'}%</td><td>${a.frequency??'–'}</td><td>${fmt(a.conversations)}</td><td>${a.leads}</td>
+      <td>₹${fmt(a.spend)}</td>${noCtr?'':`<td>${a.ctr?a.ctr+'%':'–'}</td>`}<td>${a.frequency??'–'}</td><td>${fmt(a.conversations)}</td><td>₹${fmt(a.cost_per_conv)}</td><td>${a.leads}</td>
       <td><span class="chip purple">${a.purple}</span></td><td>${a.unqualified}</td><td>${a.dnp}</td><td><b>₹${fmt(a.cost_per_purple)}</b></td>
       <td>${a.quality==null?'–':a.quality+'%'}</td><td>${a.roi==null?'–':a.roi+'%'}</td></tr>`).join('')}</tbody>`;
   document.getElementById('adsAttr').textContent=(est?'* Estimated: WhatsApp didn\'t say which ad each chat came from, so each day\'s leads are split across that day\'s ads by their share of chats. ':'Leads are matched to the ad their chat started from. ')+
     `Quality = purple leads out of leads you reached. ROI counts ₹${fmt(m.donation)} per registration against spend.`;
   document.getElementById('recs').innerHTML=r.recommendations.map(x=>`<div class="rec p${x.priority}"><span class="chip">${KIND[x.kind]||x.kind}</span><b>${esc(x.title)}</b><p>${esc(x.why)}</p></div>`).join('')||'<div class="empty">Nothing to change today.</div>';
   document.getElementById('syncBtn').hidden=!r.connected;
+  const au=r.audience||[], avg=m.cost_per_conv;document.getElementById('audPanel').hidden=!au.length;
+  const ages=[...new Set(au.map(x=>x.age))], cell=(a,g)=>{const x=au.find(y=>y.age===a&&y.gender===g);if(!x)return'<td>–</td>';
+    const c=x.cost_per_conv,cls=c==null?'bad':c<=avg*0.85?'good':c>=avg*1.5?'bad':'';
+    return `<td class="${cls}" title="₹${fmt(x.spend)} spent, ${x.conversations} chats">${c==null?'no chats':'₹'+c}<small>${x.conversations} chats · ₹${fmt(x.spend)}</small></td>`};
+  document.getElementById('audTable').innerHTML=`<thead><tr><th>Age</th><th>Women</th><th>Men</th></tr></thead><tbody>${ages.map(a=>`<tr><th>${a}</th>${cell(a,'female')}${cell(a,'male')}</tr>`).join('')}</tbody><tfoot><tr><th>Average</th><td colspan="2">₹${fmt(avg)} per chat</td></tr></tfoot>`;
 }
+async function importCsv(inp){const f=inp.files[0];if(!f)return;const o=document.getElementById('syncOut');o.textContent='Importing…';
+  const r=await fetch('/api/ads/import',{method:'POST',headers:{'Content-Type':'text/csv'},body:await f.text()}).then(r=>r.json()).catch(()=>({error:'The app is not running.'}));
+  o.textContent=r.error?r.error:`Imported ${r.ads} creatives, ${r.since} to ${r.until}: ₹${fmt(r.spend)} spend, ${r.conversations} chats.`;inp.value='';loadAds()}
 function chart(days){
   if(!days.length)return '<div class="empty">No spend yet.</div>';
   const W=720,H=200,P=28,bw=(W-P*2)/days.length, maxS=Math.max(...days.map(d=>d.spend),1), maxP=Math.max(...days.map(d=>d.purple),1);

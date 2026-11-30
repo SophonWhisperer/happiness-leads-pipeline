@@ -7,7 +7,7 @@ Meta reported none). Split leads are fractional, so per-ad counts are estimates 
 import json, random, datetime as dt
 from collections import defaultdict
 from pathlib import Path
-from . import config, db, meta_ads
+from . import config, db, meta_ads, meta_csv
 
 DONATION = float(config.get("DONATION", "3000"))
 COURSE_START = config.get("COURSE_START", "2026-12-03")
@@ -74,12 +74,16 @@ def match_ads(path=None):
 def analyse(path=None, today=None):
     today = today or dt.date.today().isoformat()
     db.init(path)
-    meta_ads.init(path)
+    meta_csv.init(path)
     match_ads(path)
     with db.conn(path) as c:
         ads = {r["ad_id"]: dict(r) for r in c.execute("select * from ads")}
         daily = [dict(r) for r in c.execute("select * from ad_daily order by day")]
         leads = [dict(r) for r in c.execute("select id,state,verdict,inquiry_at,next_action_at,attempts,ad_id from leads")]
+        aud = [dict(r) for r in c.execute("select age, gender, sum(spend) spend, sum(impressions) impressions, sum(conversations) conversations"
+                                          " from ad_audience group by age, gender")]
+        budget = sum(r[0] for r in c.execute("select daily_budget from ad_budget")) or None
+        source = "csv" if any(a.startswith("csv:") for a in ads) else ("sample" if any(a["sample"] for a in ads.values()) else ("api" if ads else None))
     sample = any(a["sample"] for a in ads.values())
     by_day = defaultdict(list)
     for d in daily:
@@ -123,6 +127,7 @@ def analyse(path=None, today=None):
         row = {"ad_id": ad_id, **{k: ads[ad_id][k] for k in ("name", "status", "thumbnail", "body", "title", "campaign")},
                "spend": round(s["spend"]), "impressions": int(s["impressions"]), "clicks": int(s["clicks"]),
                "conversations": int(s["conversations"]),
+               "cost_per_conv": round(s["spend"] / s["conversations"]) if s["conversations"] else None,
                "ctr": round(100 * s["clicks"] / s["impressions"], 2) if s["impressions"] else None,
                "frequency": round(s["freq_x_impr"] / s["impressions"], 2) if s["impressions"] else None,
                "leads": round(s["leads"], 1), "purple": round(purple, 1), "registered": round(s["registered"], 1),
@@ -150,10 +155,35 @@ def analyse(path=None, today=None):
     days = [{"day": d, "spend": round(v["spend"]), "leads": int(v["leads"]),
              "graded": int(v["leads"] - v["not_called"] - v["dnp"]),
              "purple": int(v["purple"] + v["registered"])} for d, v in sorted(day_rows.items()) if d]
-    recs = recommend(out, summary, days, daily, leads, today)
-    return {"ads": out, "summary": summary, "days": days, "recommendations": recs, "today": today}
+    summary.update(source=source, daily_budget=budget,
+                   cost_per_conv=round(sp / total["conversations"]) if total["conversations"] else None)
+    audience = audience_rows(aud)
+    recs = recommend(out, summary, days, daily, leads, today, audience)
+    return {"ads": out, "summary": summary, "days": days, "recommendations": recs, "today": today, "audience": audience}
 
-def recommend(ads, summary, days, daily, leads, today):
+AGE_GROUPS = [("18-24", ["18-24"]), ("25-34", ["25-34"]), ("35-44", ["35-44"]), ("45-54", ["45-54"]), ("55+", ["55-64", "65+"])]
+
+def audience_rows(aud):
+    """Cost per WhatsApp conversation by age group x gender (Meta's numbers; lead grades aren't known per age)."""
+    out = []
+    for label, ages in AGE_GROUPS:
+        for g in ("female", "male"):
+            rs = [r for r in aud if r["age"] in ages and r["gender"] == g]
+            sp, cv, im = sum(r["spend"] for r in rs), sum(r["conversations"] for r in rs), sum(r["impressions"] for r in rs)
+            if sp:
+                out.append({"age": label, "gender": g, "spend": round(sp), "conversations": int(cv), "impressions": int(im),
+                            "cost_per_conv": round(sp / cv) if cv else None})
+    return out
+
+def underspending(summary, daily, today):
+    """Average of the last 7 days' spend, if it's under 75% of the daily budget (else None)."""
+    ds = sorted({d["day"] for d in daily if d["day"] <= today})[-7:]
+    if not summary.get("daily_budget") or not ds:
+        return None
+    avg = sum(d["spend"] or 0 for d in daily if d["day"] in ds) / len(ds)
+    return avg if avg < 0.75 * summary["daily_budget"] else None
+
+def recommend(ads, summary, days, daily, leads, today, audience=()):
     """Plain rules, each with the numbers behind it. Nothing here changes a campaign."""
     recs = []
     def add(kind, title, why, priority):
@@ -178,7 +208,7 @@ def recommend(ads, summary, days, daily, leads, today):
     if days_left <= 1:
         add("budget", "Wind down spend for this batch",
             f"The course starts {COURSE_START}. Leads arriving now have little time to register; save budget for the next batch.", 1)
-    elif r_cpp and avg_cpp and r_cpp <= avg_cpp * 1.1 and days_left >= 3:
+    elif r_cpp and avg_cpp and r_cpp <= avg_cpp * 1.1 and days_left >= 3 and not underspending(summary, daily, today):
         add("budget", f"Increase daily budget about 20% (₹{today_spend} → ₹{round(today_spend * 1.2 / 10) * 10})",
             f"The last 3 graded days cost ₹{round(r_cpp)} per purple lead vs ₹{avg_cpp} overall, so quality is holding as spend grows. {days_left} days left before the course.", 2)
     elif r_cpp and avg_cpp and r_cpp > avg_cpp * 1.3:
@@ -189,7 +219,7 @@ def recommend(ads, summary, days, daily, leads, today):
             f"₹{r_spend} spent in the last 3 days but no purple leads graded yet. Call them first so the numbers mean something.", 2)
 
     # 3. Shift budget toward the creative with the cheapest purple lead.
-    ranked = [a for a in active if a["cost_per_purple"] and a["purple"] >= 1.5]
+    ranked = [a for a in active if a["cost_per_purple"] and a["purple"] >= 3]
     if len(ranked) >= 2:
         best, worst = ranked[0], ranked[-1]
         if worst["cost_per_purple"] >= 1.4 * best["cost_per_purple"]:
@@ -228,6 +258,41 @@ def recommend(ads, summary, days, daily, leads, today):
         if called >= 4 and a["unqualified"] / called > 0.55:
             add("creative", f"“{a['name']}” draws many unqualified leads",
                 f"{round(100 * a['unqualified'] / called)}% of reached leads were unqualified. Say “₹{int(DONATION)} donation” in the ad copy to filter free-program seekers.", 3)
+
+    # 5b. Meta's own delivery: a cheap creative starved of budget, the budget not being spent, weak audiences.
+    recent_days = sorted({d["day"] for d in daily if d["day"] <= today})[-7:]
+    rspend = defaultdict(float)
+    for d in daily:
+        if d["day"] in recent_days:
+            rspend[d["ad_id"]] += d["spend"] or 0
+    rtot = sum(rspend.values()) or 1
+    cpc_avg = summary.get("cost_per_conv")
+    for a in ads:
+        cheap = cpc_avg and a["conversations"] >= 10 and a["cost_per_conv"] and a["cost_per_conv"] <= 0.75 * cpc_avg
+        weak = avg_cpp and a["leads"] >= 5 and (a["purple"] < 1 or (a["cost_per_purple"] or 0) >= 1.5 * avg_cpp)
+        if cheap and weak:
+            add("creative", f"“{a['name']}” gets cheap chats but few purple leads",
+                f"₹{a['cost_per_conv']} per chat vs ₹{cpc_avg} average, yet about {a['purple']} purple of {a['leads']} leads"
+                f" (₹{a['cost_per_purple'] or '–'} per purple vs ₹{avg_cpp}). Cheap chats aren't serious ones: don't scale it.", 2)
+        elif cheap and rspend[a["ad_id"]] / rtot < 0.1:
+            add("creative", f"Give “{a['name']}” its own budget",
+                f"It brings WhatsApp chats at ₹{a['cost_per_conv']} each vs ₹{cpc_avg} on average, but Meta gave it only "
+                f"{round(100 * rspend[a['ad_id']] / rtot)}% of the last 7 days' spend. Duplicate it into its own ad set (₹100-150/day) so it keeps running.", 1)
+    avg = underspending(summary, daily, today)
+    if avg:
+        if True:
+            add("budget", f"Meta is spending ₹{round(avg)} of your ₹{round(summary['daily_budget'])} daily budget",
+                "Raising the budget won't buy more leads right now. Widen the audience (location radius, age) or add creatives so Meta has more to show.", 2)
+    if cpc_avg:
+        for r in audience:
+            if r["spend"] >= 0.05 * summary["spend"] and (r["conversations"] == 0 or r["cost_per_conv"] >= 1.8 * cpc_avg):
+                add("audience", f"Cut {r['gender']} {r['age']} from targeting",
+                    f"₹{r['spend']} spent for {r['conversations']} chat{'s' if r['conversations'] != 1 else ''}"
+                    + (f" (₹{r['cost_per_conv']} each vs ₹{cpc_avg} average)." if r["conversations"] else "."), 3)
+        good = [r for r in audience if r["conversations"] >= 8 and r["cost_per_conv"] and r["cost_per_conv"] <= 0.8 * cpc_avg]
+        for r in good:
+            add("audience", f"{r['gender'].title()} {r['age']} is your cheapest audience",
+                f"₹{r['cost_per_conv']} per chat over {r['conversations']} chats vs ₹{cpc_avg} average. If you make a new creative, aim it at them.", 3)
 
     # 6. Pickup.
     dnp = sum(1 for l in leads if l["state"] == "dnp")

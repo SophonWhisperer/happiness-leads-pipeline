@@ -6,3 +6,6 @@ data/budget.json
 data/grader_eval.json
 __pycache__/
 *.xlsx
+data/creatives/
+data/*.csv
+data/.meta_ads.imported
