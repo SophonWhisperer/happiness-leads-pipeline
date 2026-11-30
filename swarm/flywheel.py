@@ -23,21 +23,53 @@ def _norm(t):
     return " ".join((t or "").lower().split())
 
 # ---------- quick actions on recommendations ----------
+AM = "Ads Manager"
+
 def actions_for(recs, ads):
+    """One quick action per suggestion, the one it actually calls for. A new creative only where the ad itself is the
+    problem (tiring, low quality ranking, people drop off the video, or too few ads running)."""
     names = [a["name"] for a in ads if a.get("name")]
+    q = lambda n: f"“{n}”"
     for r in recs:
         t = r.get("title", "")
-        named = [n for n in names if f"“{n}”" in t or f'"{n}"' in t]
+        named = [n for n in names if q(n) in t or f'"{n}"' in t]
         acts = []
-        if r["kind"] == "creative":
-            if re.search(r"cheapest|brings the most|Move budget", t) and named:
-                acts.append({"do": "variations", "label": "Make 3 variations of it", "agent": "CR", "ad": named[-1]})
-            elif named or "new creative" in t.lower():
-                acts.append({"do": "creative", "label": "Generate a new creative", "agent": "CR", "ad": named[0] if named else None})
-        if r["kind"] == "ops":
+        def steps(label, how):
+            acts.append({"do": "steps", "label": label, "agent": "AA", "steps": how})
+        def creative(label, ad, do="creative"):
+            acts.append({"do": do, "label": label, "agent": "CR", "ad": ad})
+        if t.startswith("Move budget") and len(named) >= 2:
+            a, b = sorted(named, key=t.index)[:2]
+            steps("Move the budget", f"{AM} → Ads → tick {q(a)} → turn it off (or lower its ad set budget) → "
+                  f"open {q(b)}'s ad set → raise its daily budget by the same amount → Publish. Change budgets by 20% or less at a time.")
+        elif t.startswith("Pause or replace") and named:
+            steps(f"Pause {q(named[0])}", f"{AM} → Ads → find {q(named[0])} → switch the toggle off. Its spend moves to your other ads in the same ad set.")
+            creative("Draft a replacement", named[0])
+        elif "brings purple leads cheapest" in t and named:
+            steps("Give it more budget", f"{AM} → Ad sets → the ad set with {q(named[0])} → raise its daily budget by up to 20%. "
+                  f"If it shares an ad set with weaker ads, duplicate {q(named[0])} into its own ad set.")
+            creative("Make 3 variations of it", named[0], "variations")
+        elif t.startswith("Give") and "own budget" in t and named:
+            steps("Give it its own ad set", f"{AM} → Ads → tick {q(named[0])} → Duplicate → New ad set → set ₹100-150/day → Publish.")
+        elif re.search(r"tiring|ranks below average|drop off|Test 1-2 new creatives|Click rate down", t):
+            creative("Generate a new creative", named[0] if named else None)
+        elif "unqualified" in t or "donation" in t:
+            who = ", ".join(q(n) for n in named) or "each ad"
+            steps("Edit the ad text", f"{AM} → Ads → open {who} → Edit → Primary text → add: “Live online, Dec 3-6. ₹3,000 donation.” → Publish. "
+                  "Editing text can briefly restart learning; do it once, for all ads together.")
+        elif r["kind"] == "ops":
             acts.append({"do": "calls", "label": "Open today's call list", "agent": "CP"})
-        if r.get("steps"):
-            acts.append({"do": "steps", "label": "Show me the steps", "agent": "AA"})
+        elif "Learning limited" in t:
+            steps("Fix learning limited", f"{AM} → Ad sets → merge small ad sets into one, or widen the audience, so it gets about 50 results a week.")
+        elif "costs" in t and "more" in t and "Reaching" in t:
+            steps("Widen the audience", f"{AM} → Ad sets → Edit → Audience → turn on Advantage+ audience (or drop narrow interests) → Publish. "
+                  "Rising cost to reach people usually means the same small group is seeing your ads again and again.")
+        elif "cheapest audience" in t:
+            steps("Target more of it", f"{AM} → Ad sets → Duplicate your best ad set → Audience → set the age and gender named here → ₹100/day → Publish. "
+                  "Keep the original running so you can compare cost per purple lead after 3 days.")
+        elif r.get("steps"):
+            label = ("Exclude it" if re.search(r"cut back|Cut ", t) else "Target more of it" if "cheapest" in t else "Show me the steps")
+            steps(label, r["steps"])
         r["actions"] = acts
     return recs
 
