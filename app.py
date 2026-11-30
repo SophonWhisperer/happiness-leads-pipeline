@@ -30,6 +30,18 @@ COLUMNS = [  # board columns, left to right, in Aparna's words
     ("Closed", ["closed", "spam", "duplicate"]),
 ]
 
+def meta_spend_until(day, path=None):
+    """Actual spend from Meta (the same numbers as the Strategic insights tab), or None if not synced."""
+    try:
+        with db.conn(path) as c:
+            if not c.execute("select 1 from ads where coalesce(sample,0)=0 limit 1").fetchone():
+                return None
+            rows = c.execute("select day, sum(spend) from ad_daily where day<=? group by day order by day", (day,)).fetchall()
+    except Exception:
+        return None
+    daily = {d: round(v or 0, 2) for d, v in rows}
+    return (sum(daily.values()), daily) if daily else None
+
 def budget_until(day):
     f = ROOT / "data" / "budget.json"
     f = f if f.exists() else ROOT / "data" / "sample_budget.json"
@@ -50,7 +62,8 @@ def board(which):
             " order by e.id desc limit 40")]
     clock = (last or db.now())[:16] if which == "replay" else db.now()[:16]
     day = clock[:10]
-    spend, daily = budget_until(day)
+    meta = meta_spend_until(day, path) if which == "live" else None
+    spend, daily = meta or budget_until(day)  # Meta's real spend when connected, else the sheet's budget
     purple = sum(1 for l in leads if l["verdict"] == "purple" or l["state"] == "registered")
     reg = sum(1 for l in leads if l["state"] == "registered")
     called = sum(1 for l in leads if l["state"] not in ("new", "screened", "ready_to_call", "duplicate"))
