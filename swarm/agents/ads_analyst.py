@@ -1,7 +1,10 @@
 """Ads Analyst agent: diagnoses each ad by cost per purple lead (not just cost per message) and turns the
 numbers into a few ranked changes with the steps to make them in Ads Manager. Read-only: it never
 changes a campaign. Numbers come from swarm/ads_analysis.py; Claude (if connected) ranks and explains."""
-from .. import config, llm, ads_analysis, meta_ads
+from pathlib import Path
+from .. import config, llm, ads_analysis, meta_ads, meta_csv
+
+CSV = Path(__file__).resolve().parent.parent.parent / "data" / "meta_ads.csv"
 
 STEPS = {"budget": "Ads Manager → Campaigns → tick the campaign → Edit → Budget.",
          "creative": "Ads Manager → Ads → tick the ad → toggle it off, or Duplicate it and swap the image or text.",
@@ -15,12 +18,10 @@ def run(path=None, say=lambda *a: None, brief=None, phase="numbers", data=None):
                 meta_ads.sync(path=path)
             except Exception as e:
                 say(f"Meta sync failed, using the last numbers ({str(e)[:60]})")
-        elif meta_ads.find_export():
-            f = meta_ads.find_export()
-            say(f"Reading your Ads Manager export: {f.name}")
+        elif CSV.exists():
+            say("Reading your Ads Manager export (data/meta_ads.csv)")
             try:
-                r = meta_ads.import_csv(f, path)
-                say(f"{r['ads']} ads, {r['rows']} ad-days imported")
+                meta_csv.import_file(CSV, path)
             except Exception as e:
                 say(f"Couldn't read the export ({str(e)[:80]})")
         else:
