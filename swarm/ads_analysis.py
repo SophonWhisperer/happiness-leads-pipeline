@@ -388,4 +388,43 @@ def recommend(ads, summary, days, daily, leads, today, audience=(), info=None):
     if leads and dnp / len(leads) > 0.2:
         add("ops", "Call new leads within an hour",
             f"{round(100 * dnp / len(leads))}% of your leads never picked up. People answer most while the ad is fresh in their mind.", 3)
-    return sorted(recs, key=lambda r: r["priority"])
+    return sorted(one_per_ad(recs, ads), key=lambda r: r["priority"])
+
+PROBLEMS = [("lead", r"cheap chats but few purple|draws many unqualified"), ("quality", r"ranks below average"),
+            ("tiring", r"is tiring"), ("dropoff", r"drop off in the first")]
+
+def one_per_ad(recs, ads):
+    """Several creative suggestions about the same ad become one, so each ad shows one problem and one fix.
+    The fix depends on what is wrong (see flywheel.actions_for): leads of the wrong kind → edit the text;
+    an ad Meta ranks low or that has gone stale → a new creative; only a weak opening → re-cut the first seconds;
+    and an ad with little of the spend → pause it rather than rebuild it."""
+    spend = {a["name"]: a.get("spend") or 0 for a in ads}
+    tot = sum(spend.values()) or 1
+    keep, by_ad = [], {}
+    for r in recs:
+        if r["kind"] != "creative":
+            keep.append(r); continue
+        name = next((n for n in spend if f"“{n}”" in r["title"]), None)
+        probs = [k for k, rx in PROBLEMS if re.search(rx, r["title"])]
+        if not name or not probs:
+            keep.append(r); continue
+        if name in by_ad:
+            m = by_ad[name]
+            m["problems"] += [p for p in probs if p not in m["problems"]]
+            m["parts"].append(r["title"].replace(f"“{name}”", "").strip(" :"))
+            m["why"] += " " + r["why"]
+            m["priority"] = min(m["priority"], r["priority"])
+            if r.get("steps") and not m.get("steps"):
+                m["steps"] = r["steps"]
+        else:
+            m = {**r, "ad": name, "problems": probs, "parts": [r["title"].replace(f"“{name}”", "").strip(" :")],
+                 "spend_share": round(spend[name] / tot, 3)}
+            by_ad[name] = m
+            keep.append(m)
+    short = {"lead": "it brings the wrong leads", "quality": "Meta ranks it below average",
+             "tiring": "people are tired of it", "dropoff": "viewers drop off in the first seconds"}
+    for name, m in by_ad.items():
+        if len(m.pop("parts")) > 1:
+            said = [short[p] for p in m["problems"]]
+            m["title"] = f"“{name}”: " + ", ".join(said[:-1]) + " and " + said[-1]
+    return keep
