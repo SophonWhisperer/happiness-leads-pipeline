@@ -273,7 +273,7 @@ details.more .lead{border:0;border-top:1px solid var(--line);border-radius:0;pad
 <section id="todayView" class="today">
   <div class="tcol"><h2>New <span id="nCall"></span></h2><p class="hint">New inquiries you haven't called yet. Call within the hour if you can.</p><div id="toCall" class="tlist"></div></div>
   <div class="tcol"><h2>Follow up <span id="nFollow"></span></h2><p class="hint">Due today. Purple (said they'll do it) first, then yellow and blue.</p><div id="toFollow" class="tlist"></div></div>
-  <div class="tcol"><h2>DNPs <span id="nDnp"></span></h2><p class="hint">No pickup yet, not tried today. Oldest first call at the top.</p><div id="toDnp" class="tlist"></div><div id="dnpMore"></div></div>
+  <div class="tcol"><h2>DNPs <span id="nDnp"></span></h2><p class="hint">No pickup yet, not tried today. Sorted by the day you first called them.</p><div id="toDnp" class="tlist"></div><div id="dnpMore"></div></div>
 </section>
 <section id="suggView" class="sugg" hidden><div id="suggBody" class="hint">Loading…</div></section>
 <section id="adsView" class="adsv" hidden>
@@ -504,7 +504,7 @@ function renderDnp(){
   if(!DNPG)return;
   const G=k=>DNPG.find(g=>g.key===k)||{leads:[],key:k,action:'call'};
   const now=G('call_again'),unq=G('unqualify'),tom=G('tomorrow');
-  const ord=a=>DNP_SORT==='old'?a:[...a].reverse();
+  const ord=a=>SORT==='old'?a:[...a].reverse();
   document.getElementById('nDnp').textContent=now.leads.length;
   document.getElementById('toDnp').innerHTML=ord(now.leads).map(l=>dnpCard(l,now)).join('')||'<div class="empty">No DNPs to retry today.</div>';
   document.getElementById('dnpMore').innerHTML=
