@@ -59,6 +59,19 @@ aside{display:grid;gap:14px;align-content:start}
 .sg h2{font:600 17px var(--display);margin:0}.sg .cnt{color:var(--muted);font-weight:500}
 .sglist{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px}
 .sg .why{font-size:13px}.sg.tomorrow .lead{opacity:.75}
+.sgsum{display:flex;flex-wrap:wrap;gap:10px}
+.sgtile{display:grid;gap:2px;min-width:150px;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px 14px;color:inherit;text-decoration:none}
+.sgtile b{font:600 24px var(--display)}.sgtile span{font-size:12px;color:var(--muted)}.sgtile.zero{opacity:.55}
+details.sg{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px 16px}
+details.sg>summary{cursor:pointer;list-style:none}details.sg>summary::-webkit-details-marker{display:none}
+details.sg>summary h2::before{content:"▸ ";color:var(--muted)}details.sg[open]>summary h2::before{content:"▾ "}
+.sgrows{display:grid;margin-top:8px}
+.sgrow{display:grid;grid-template-columns:minmax(150px,220px) 1fr auto;gap:6px 14px;align-items:center;padding:8px 0;border-top:1px solid var(--line);font-size:13px}
+.sgrow .who{display:grid}.sgrow .what small{display:block;color:var(--muted);font-size:12px}
+@media (max-width:700px){.sgrow{grid-template-columns:1fr}}
+.recgrp{display:grid;gap:6px;margin-bottom:10px}.recgrp h4{margin:4px 0 0;font:600 12px var(--body);text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
+details.rec>summary{cursor:pointer;list-style:none;display:flex;gap:6px;align-items:flex-start}details.rec>summary::-webkit-details-marker{display:none}
+details.rec p{margin:4px 0 0}
 #audTable{max-width:560px}#audTable td small{display:block;color:var(--muted);font-size:11px}
 #audTable td.good{background:rgba(60,160,90,.16)}#audTable td.bad{background:rgba(210,70,70,.14)}
 label.btn{cursor:pointer}
@@ -174,6 +187,11 @@ textarea{width:100%;min-height:90px;border:1px solid var(--line);border-radius:8
 .opsag.next::before{background:var(--line)}
 .opsag.live{border-color:var(--accent);color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 18%,transparent);animation:pulse 1.4s ease-in-out infinite;--c:var(--accent)}
 .opsag.live::before{background:var(--accent);opacity:1}
+.chatp{gap:10px}.chatlog{display:grid;gap:10px;max-height:420px;overflow-y:auto;font-size:13.5px}
+.chatlog .me{justify-self:end;background:var(--accent);color:#fff;border-radius:12px 12px 2px 12px;padding:7px 12px;max-width:80%}
+.chatlog .ai{background:var(--bg);border-radius:12px 12px 12px 2px;padding:9px 13px;max-width:92%;white-space:pre-wrap}
+.chatlog .ai.wait{color:var(--muted);font-style:italic}
+.chatin{display:flex;gap:8px}.chatin input{flex:1;min-width:0;border:1px solid var(--line);border-radius:8px;padding:9px 11px;font:14px var(--body);background:var(--bg);color:var(--fg)}
 .swlog{display:grid;gap:5px;max-height:min(58vh,520px);overflow-y:auto;font-size:12px;align-content:start}
 .swlog div{display:grid;grid-template-columns:38px 1fr;gap:6px;animation:fadein .35s}
 .swlog time{color:var(--muted);font-variant-numeric:tabular-nums}
@@ -236,6 +254,10 @@ textarea{width:100%;min-height:90px;border:1px solid var(--line);border-radius:8
     <div class="map" id="map"><svg class="links" id="links" viewBox="0 0 100 100" preserveAspectRatio="none"></svg><span class="maptag" id="maptag"></span></div>
     <div class="panel"><h3>Swarm log</h3><div id="swlog" class="swlog"><div class="hint" style="display:block">Press Diagnose to start.</div></div></div>
   </div>
+  <div class="panel chatp"><h3>Ask about your ads</h3>
+    <div class="chatlog" id="chatlog"><div class="hint">Ask anything about your Meta ads, leads or what to do next. Answers use your live numbers.</div>
+      <div class="row"><button class="vb ghost" onclick="askChat(this.textContent)">Why is my cost per purple lead going up?</button><button class="vb ghost" onclick="askChat(this.textContent)">Which ad should I put more money into?</button><button class="vb ghost" onclick="askChat(this.textContent)">What should I do today?</button></div></div>
+    <form class="chatin" onsubmit="event.preventDefault();askChat()"><input id="chatq" placeholder="e.g. Should I raise the budget again this week?" autocomplete="off"><button class="btn">Ask</button></form></div>
   <div class="ops"><span>Always-on agents:</span><span class="opsag" id="op-intake">Intake</span><span class="opsag" id="op-triage">Triage</span><span class="opsag" id="op-grader">Grader</span><span class="opsag" id="op-followup">Follow-up</span><span class="opsag next">Creative (next iteration)</span></div>
   <div id="planOut" class="plan"></div>
 </section>
@@ -389,18 +411,20 @@ async function override(id,v){
 async function loadSugg(msg){
   const r=await fetch('/api/suggestions').then(r=>r.json()),el=document.getElementById('suggBody');
   el.className='';
-  el.innerHTML=(msg?`<div class="note">${esc(msg)}</div>`:'')+r.groups.map(g=>`<section class="sg ${g.key}">
-    <div class="sghead"><h2>${esc(g.title)} <span class="cnt">${g.leads.length}</span></h2>
-      ${g.action==='unqualify'&&g.leads.length>1?`<button class="vb vb-low" onclick="unqualifyAll([${g.leads.map(l=>l.id)}])">Unqualify all ${g.leads.length}</button>`:''}</div>
-    <div class="hint">${esc(g.rule)}</div>
-    ${g.leads.length?`<div class="sglist">${g.leads.map(l=>`<article class="lead" id="sg-${l.id}">
-      <div class="lhead"><b>${esc(l.name||'Unnamed')}</b>${l.phone.startsWith('lid:')?'<span class="meta">Number hidden by WhatsApp</span>':`<a class="phone" href="tel:+91${esc(l.phone)}">+91 ${esc(l.phone.replace(/(\d{5})(\d{5})/,'$1 $2'))}</a>`}</div>
-      <div class="why">${esc(l.why)}</div>
-      ${l.last_note?`<div class="meta">Last note: ${esc(l.last_note)}</div>`:''}
-      <div class="row">${g.action==='unqualify'?`<button class="vb vb-low" onclick="sgUnqualify(${l.id})">Unqualify</button><button class="vb" onclick="sgDnp(${l.id})">Give one more try</button>`:
-        `<button class="vb vb-dnp" onclick="sgDnp(${l.id})">Didn't pick up again</button>`}
-        <button class="vb ghost" onclick="openLead(${l.id})">Picked up: open card</button></div></article>`).join('')}</div>`:'<div class="empty">Nothing here today.</div>'}
-  </section>`).join('');
+  const phone=l=>l.phone.startsWith('lid:')?'<span class="meta">hidden by WhatsApp</span>':`<a class="phone" href="tel:+91${esc(l.phone)}">${esc(l.phone.replace(/(\d{5})(\d{5})/,'$1 $2'))}</a>`;
+  const verb={call:'Call',unqualify:'Unqualify'};
+  el.innerHTML=(msg?`<div class="note">${esc(msg)}</div>`:'')+
+   `<div class="sgsum">${r.groups.map(g=>`<a href="#sgg-${g.key}" class="sgtile ${g.leads.length?'':'zero'}"><b>${g.leads.length}</b><span>${esc(g.title)}</span></a>`).join('')}</div>`+
+   r.groups.map((g,i)=>`<details class="sg ${g.key}" id="sgg-${g.key}" ${g.leads.length&&i<2?'open':''}>
+    <summary class="sghead"><h2>${esc(g.title)} <span class="cnt">${g.leads.length}</span></h2>
+      ${g.action==='unqualify'&&g.leads.length>1?`<button class="vb vb-low" onclick="event.preventDefault();unqualifyAll([${g.leads.map(l=>l.id)}])">Unqualify all ${g.leads.length}</button>`:''}</summary>
+    <div class="hint">Why: ${esc(g.rule)}</div>
+    ${g.leads.length?`<div class="sgrows">${g.leads.map(l=>`<div class="sgrow" id="sg-${l.id}">
+      <div class="who"><b>${esc(l.name||'Unnamed')}</b>${phone(l)}</div>
+      <div class="what">${esc(l.why)}${l.last_note?`<small>Last note: ${esc(l.last_note)}</small>`:''}</div>
+      <div class="row">${g.action==='unqualify'?`<button class="vb vb-low" onclick="sgUnqualify(${l.id})">Unqualify</button><button class="vb" onclick="sgDnp(${l.id})">One more try</button>`:
+        `<button class="vb vb-dnp" onclick="sgDnp(${l.id})">No pickup</button>`}<button class="vb ghost" onclick="openLead(${l.id})">Picked up</button></div></div>`).join('')}</div>`:'<div class="empty">Nothing here today.</div>'}
+  </details>`).join('');
 }
 async function sgDnp(id){await fetch(`/api/lead/${id}/call`,{method:'POST',body:JSON.stringify({remarks:'',verdict:'dnp'})});loadSugg()}
 async function sgUnqualify(id){await fetch(`/api/lead/${id}/override`,{method:'POST',body:JSON.stringify({db:'live',verdict:'low'})});loadSugg()}
@@ -486,7 +510,9 @@ async function loadAds(){
       <td>${a.quality==null?'–':a.quality+'%'}</td><td>${a.roi==null?'–':a.roi+'%'}</td></tr>`).join('')}</tbody>`;
   document.getElementById('adsAttr').textContent=(est?'* Estimated: WhatsApp didn\'t say which ad each chat came from, so each day\'s leads are split across that day\'s ads by their share of chats. ':'Leads are matched to the ad their chat started from. ')+
     `Quality = purple leads out of leads you reached. ROI counts ₹${fmt(m.donation)} per registration against spend.`;
-  document.getElementById('recs').innerHTML=r.recommendations.map(x=>`<div class="rec p${x.priority}"><span class="chip">${KIND[x.kind]||x.kind}</span><b>${esc(x.title)}</b><p>${esc(x.why)}</p></div>`).join('')||'<div class="empty">Nothing to change today.</div>';
+  const GROUPS=[['budget','Budget and delivery'],['creative','Creatives'],['audience','Who sees the ads'],['ops','Calling']];
+  document.getElementById('recs').innerHTML=GROUPS.map(([k,t])=>{const xs=r.recommendations.filter(x=>(x.kind===k)||(k==='audience'&&x.kind==='targeting'));
+    return xs.length?`<div class="recgrp"><h4>${t} · ${xs.length}</h4>${xs.map(x=>`<details class="rec p${x.priority}"><summary><b>${esc(x.title)}</b></summary><p>${esc(x.why)}</p>${x.steps?`<p>How: ${esc(x.steps)}</p>`:''}</details>`).join('')}</div>`:''}).join('')||'<div class="empty">Nothing to change today.</div>';
   document.getElementById('syncBtn').hidden=!r.connected;
   const au=r.audience||[], avg=m.cost_per_conv;document.getElementById('audPanel').hidden=!au.length;
   const ages=[...new Set(au.map(x=>x.age))], cell=(a,g)=>{const x=au.find(y=>y.age===a&&y.gender===g);if(!x)return'<td>–</td>';
@@ -602,6 +628,11 @@ async function agentInfo(k){
    <div><b>What it did this run</b>${lines.length?`<div class="tl">${lines.map(e=>`<div>${esc(e.text)}<small>${e.t.toFixed(1)}s</small></div>`).join('')}</div>`:'<p class="hint">Not run yet.</p>'}</div>
    ${r.out?`<details><summary>What it handed over (raw)</summary><pre style="white-space:pre-wrap;font-size:11px">${esc(JSON.stringify(r.out,(kk,v)=>kk==='phone'||kk==='name'?undefined:v,1)).slice(0,6000)}</pre></details>`:''}`;
   d.hidden=false}
+const CHAT=[];
+async function askChat(q){const inp=document.getElementById('chatq');q=(q||inp.value).trim();if(!q)return;inp.value='';
+  const log=document.getElementById('chatlog');log.insertAdjacentHTML('beforeend',`<div class="me">${esc(q)}</div><div class="ai wait">Thinking with your latest numbers…</div>`);log.scrollTop=log.scrollHeight;
+  const r=await fetch('/api/chat',{method:'POST',body:JSON.stringify({q,history:CHAT})}).then(r=>r.json()).catch(()=>({answer:'The app is not running.'}));
+  const w=log.querySelector('.ai.wait');w.classList.remove('wait');w.textContent=r.answer;CHAT.push({role:'aparna',text:q},{role:'analyst',text:r.answer});log.scrollTop=log.scrollHeight}
 setView('today');loadGrader();timer=setInterval(load,1500);
 </script>
 </body>

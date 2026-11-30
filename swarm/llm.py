@@ -29,6 +29,34 @@ def _parse(text):
         raise ValueError(f"no JSON in model reply: {(text or '')[:200]}")
     return json.loads(m.group(0))
 
+def _claude_code_text(system, user, timeout):
+    env = {k: v for k, v in os.environ.items() if k != "ANTHROPIC_API_KEY"}
+    cmd = ["claude", "-p", "--output-format", "json", "--tools", "",
+           "--model", config.get("CLAUDE_CODE_MODEL", "sonnet"), "--system-prompt", system]
+    with tempfile.TemporaryDirectory() as cwd:
+        r = subprocess.run(cmd, input=user, capture_output=True, text=True, timeout=timeout, cwd=cwd, env=env)
+    if r.returncode != 0:
+        raise RuntimeError(f"claude -p failed: {(r.stderr or r.stdout)[:300]}")
+    out = json.loads(r.stdout, strict=False)
+    if out.get("is_error"):
+        raise RuntimeError(f"claude -p error: {str(out.get('result'))[:300]}")
+    return out.get("result", "")
+
+def ask_text(system, user, max_tokens=1200, timeout=180):
+    """A plain-text answer (the chat box). Same two routes as ask_json."""
+    b = backend()
+    if b == "claude_code":
+        return _claude_code_text(system, user, timeout)
+    if b != "api":
+        raise RuntimeError("No Claude connection: install Claude Code or set ANTHROPIC_API_KEY")
+    global _client
+    if _client is None:
+        import anthropic
+        _client = anthropic.Anthropic(api_key=config.get("ANTHROPIC_API_KEY"))
+    msg = _client.messages.create(model=config.get("WRITER_MODEL", "claude-sonnet-5-5"), max_tokens=max_tokens,
+                                  system=system, messages=[{"role": "user", "content": user}])
+    return "".join(x.text for x in msg.content if x.type == "text")
+
 def _claude_code(system, user, timeout):
     env = {k: v for k, v in os.environ.items() if k != "ANTHROPIC_API_KEY"}  # use the signed-in plan
     cmd = ["claude", "-p", "--output-format", "json", "--tools", "",
