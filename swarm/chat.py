@@ -1,7 +1,7 @@
 """Ask-about-your-ads chat on the Swarm tab. Each question is answered by Claude with a fresh snapshot of
 the numbers (Meta results and breakdowns, lead grades, the latest Diagnose plan) pasted into the prompt.
 Claude can't change anything: it only reads that snapshot and answers."""
-import json
+import json, re
 from . import config, db, llm, ads_analysis, meta_ads, diagnose
 
 SYSTEM = ("You are the analyst for an Art of Living Happiness Program campaign in India run by Aparna. Meta ads send people to "
@@ -39,7 +39,10 @@ def snapshot(path=None):
 
 def ask(question, history=(), path=None):
     if not llm.available():
-        return {"answer": "I can't reach Claude from this Mac. Make sure Claude Code is installed and signed in, then try again."}
+        return {"answer": "I can't find Claude Code on this Mac. In Terminal, run: which claude\n"
+                          "• If it prints a path, add CLAUDE_BIN=<that path> to settings.env and restart ./run.sh.\n"
+                          "• If it prints nothing, install it with: curl -fsSL https://claude.ai/install.sh | bash\n"
+                          "  then run claude once to sign in with your Max plan, and restart ./run.sh."}
     snap = snapshot(path)
     convo = "".join(f"\n{m['role'].title()}: {m['text']}" for m in list(history)[-6:])
     prompt = (f"Data snapshot (JSON):\n{json.dumps(snap, ensure_ascii=False, default=str)}\n\nConversation so far:{convo or ' (none)'}"
@@ -47,4 +50,7 @@ def ask(question, history=(), path=None):
     try:
         return {"answer": llm.ask_text(SYSTEM, prompt).strip()}
     except Exception as e:
-        return {"answer": f"Couldn't get an answer just now ({str(e)[:120]}). Try again in a moment."}
+        msg = str(e)
+        if re.search(r"log ?in|sign ?in|auth|credential|/login", msg, re.I):
+            return {"answer": "Claude Code is installed but not signed in. In Terminal run: claude  then type /login and pick your Max plan. Then ask again."}
+        return {"answer": f"Couldn't get an answer just now ({msg[:300]}). Try again in a moment."}
