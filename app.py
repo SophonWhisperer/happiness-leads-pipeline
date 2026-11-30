@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 from swarm import config, db
 from swarm.agents import triage
-from swarm import wa_desktop, meta_ads, ads_analysis, suggest, diagnose, chat
+from swarm import wa_desktop, meta_ads, ads_analysis, suggest, diagnose, chat, flywheel
 
 DBS = {"live": str(ROOT / "data" / "leads.db"), "replay": str(ROOT / "data" / "replay.db")}
 config.DB_PATH = DBS["live"]
@@ -374,6 +374,9 @@ class H(BaseHTTPRequestHandler):
             at, _ = meta_ads.last_sync()
             return self.send({**ads_analysis.analyse(), "connected": bool(config.get("META_TOKEN")),
                               "sync_error": err, "last_sync": at})
+        m = re.fullmatch(r"/api/flywheel/job/(\w+)", u.path)
+        if m:
+            return self.send(flywheel.job(m.group(1)))
         if u.path == "/api/suggestions":
             return self.send({"groups": suggestions(), "today": db.now()[:10]})
         if u.path == "/api/today":
@@ -402,6 +405,12 @@ class H(BaseHTTPRequestHandler):
                 return self.send(meta_ads.sync())
             except meta_ads.AdsError as e:
                 return self.send({"error": str(e)})
+        if u.path == "/api/flywheel/run":
+            if body.get("do") not in ("creative", "variations"):
+                return self.send({"error": "unknown action"}, 400)
+            return self.send(flywheel.start(body["do"], body.get("ad"), DBS["live"]))
+        if u.path == "/api/flywheel/approve":
+            return self.send(flywheel.approve(body.get("job"), int(body.get("i", -1))))
         if u.path == "/api/chat":
             return self.send(chat.ask((body.get("q") or "").strip()[:2000], body.get("history") or [], DBS["live"]))
         if u.path == "/api/diagnose":
