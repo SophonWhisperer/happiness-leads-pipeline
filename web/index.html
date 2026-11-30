@@ -66,8 +66,8 @@ details.sg{background:var(--surface);border:1px solid var(--line);border-radius:
 details.sg>summary{cursor:pointer;list-style:none}details.sg>summary::-webkit-details-marker{display:none}
 details.sg>summary h2::before{content:"▸ ";color:var(--muted)}details.sg[open]>summary h2::before{content:"▾ "}
 .sgrows{display:grid;margin-top:8px}
-.sgrow{display:grid;grid-template-columns:minmax(150px,220px) 1fr auto;gap:6px 14px;align-items:center;padding:8px 0;border-top:1px solid var(--line);font-size:13px}
-.sgrow .who{display:grid}.sgrow .what small{display:block;color:var(--muted);font-size:12px}
+.sgrow{display:grid;grid-template-columns:minmax(150px,220px) 110px 1fr auto;gap:6px 14px;align-items:center;padding:8px 0;border-top:1px solid var(--line);font-size:13px}
+.sgrow .who{display:grid}.sgrow .last{display:grid;font-variant-numeric:tabular-nums}.sgrow .last small{color:var(--muted);font-size:11px}.sgrow .what small{display:block;color:var(--muted);font-size:12px}
 @media (max-width:700px){.sgrow{grid-template-columns:1fr}}
 .recgrp{display:grid;gap:6px;margin-bottom:10px}.recgrp h4{margin:4px 0 0;font:600 12px var(--body);text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
 details.rec>summary{cursor:pointer;list-style:none;display:flex;gap:6px;align-items:flex-start}details.rec>summary::-webkit-details-marker{display:none}
@@ -75,6 +75,10 @@ details.rec p{margin:4px 0 0}
 #audTable{max-width:560px}#audTable td small{display:block;color:var(--muted);font-size:11px}
 #audTable td.good{background:rgba(60,160,90,.16)}#audTable td.bad{background:rgba(210,70,70,.14)}
 label.btn{cursor:pointer}
+.sortbtn{font:500 11px var(--body);color:var(--accent);background:none;border:1px solid var(--line);border-radius:999px;padding:1px 8px;margin-left:6px;cursor:pointer}
+.col h2 .sortbtn{margin-left:auto;margin-right:6px}
+.card .dday{font-size:11px;color:var(--muted)}
+.sgday{font:600 12px var(--display);color:var(--muted);text-transform:uppercase;letter-spacing:.04em;padding:10px 4px 2px}
 .drawer .notes{margin:4px 0 0;padding-left:18px;display:grid;gap:4px}
 .drawer .notes li:first-child{font-weight:600}
 .drawer .edit{display:grid;gap:8px;border:1px solid var(--line);border-radius:8px;padding:10px}
@@ -337,9 +341,10 @@ async function load(){
   const nHits=r.columns.reduce((a,c)=>a+c.leads.length,0);
   document.getElementById('qOut').textContent=q?(nHits?`${nHits} match${nHits===1?'':'es'}`:'No lead with that number'):'';
   if(DRAG)return;
-  const html=r.columns.map(c=>`<section class="col" data-col="${esc(c.title)}" ondragover="dragOver(event)" ondragleave="this.classList.remove('drop')" ondrop="dropOn(event,this)"><h2>${c.title}<span>${c.leads.length}</span></h2>${
+  r.columns.forEach(c=>{if(c.title==='Did not pick'&&DNP_SORT==='new')c.leads.reverse()});
+  const html=r.columns.map(c=>`<section class="col" data-col="${esc(c.title)}" ondragover="dragOver(event)" ondragleave="this.classList.remove('drop')" ondrop="dropOn(event,this)"><h2>${c.title}${c.title==='Did not pick'?`<button class="sortbtn" onclick="flipDnp()" title="Sort by the day of the first missed call">${DNP_SORT==='old'?'Oldest first ↑':'Newest first ↓'}</button>`:''}<span>${c.leads.length}</span></h2>${
     c.leads.length?c.leads.slice(0,60).map(l=>`<button class="card v-${vkey(l)}" draggable="true" ondragstart="DRAG=${l.id};event.dataTransfer.setData('text/plain','${l.id}')" ondragend="DRAG=null" onclick="openLead(${l.id})">
-      <span class="n">${esc(l.name||'+91 '+l.phone)}</span>
+      <span class="n">${esc(l.name||'+91 '+l.phone)}</span>${l.dnp_day?`<span class="dday">First missed ${dshort(l.dnp_day)}${l.dnp_last&&l.dnp_last!==l.dnp_day?` · last tried ${dshort(l.dnp_last)}`:''}</span>`:''}
       <span>${chip(vkey(l))} ${l.batch?`<span class="chip">${esc(l.batch)}</span>`:''}</span>
       <span class="r">${esc(l.call_remarks||l.ad_message||'')}</span></button>`).join('')+(c.leads.length>60?`<div class="empty">+${c.leads.length-60} more</div>`:''):'<div class="empty">None</div>'}</section>`).join('');
   // Only redraw when something changed, and keep each column's scroll position when it does.
@@ -408,6 +413,12 @@ async function override(id,v){
   const r=await fetch(`/api/lead/${id}/override`,{method:'POST',body:JSON.stringify({db:DB,verdict:v})}).then(r=>r.json());
   await load();if(VIEW==='sugg')loadSugg();openLead(id,`Marked ${COLOUR[v]}`+({follow_up:', moved to Follow-up.',closed:', moved to Closed.',spam:', moved to Closed.'}[r.state]||'.'))}
 // Suggestions: rule-based to-dos read from your own call notes (swarm/suggest.py).
+let DNP_SORT=(()=>{try{return localStorage.getItem('dnpSort')||'old'}catch(e){return'old'}})();
+let SUGG=null;
+function flipDnp(){DNP_SORT=DNP_SORT==='old'?'new':'old';try{localStorage.setItem('dnpSort',DNP_SORT)}catch(e){}
+  const bd=document.getElementById('board');if(bd)bd.dataset.html='';if(VIEW==='sugg')loadSugg();else load()}
+const dayOf=l=>l.first_day||(l.inquiry_at||'').slice(0,10);
+function sgOrder(g){return g.key==='unqualify'||DNP_SORT==='old'?g.leads:[...g.leads].reverse()}
 async function loadSugg(msg){
   const r=await fetch('/api/suggestions').then(r=>r.json()),el=document.getElementById('suggBody');
   el.className='';
@@ -418,9 +429,9 @@ async function loadSugg(msg){
    r.groups.map((g,i)=>`<details class="sg ${g.key}" id="sgg-${g.key}" ${g.leads.length&&i<2?'open':''}>
     <summary class="sghead"><h2>${esc(g.title)} <span class="cnt">${g.leads.length}</span></h2>
       ${g.action==='unqualify'&&g.leads.length>1?`<button class="vb vb-low" onclick="event.preventDefault();unqualifyAll([${g.leads.map(l=>l.id)}])">Unqualify all ${g.leads.length}</button>`:''}</summary>
-    <div class="hint">Why: ${esc(g.rule)}</div>
-    ${g.leads.length?`<div class="sgrows">${g.leads.map(l=>`<div class="sgrow" id="sg-${l.id}">
-      <div class="who"><b>${esc(l.name||'Unnamed')}</b>${phone(l)}</div>
+    <div class="hint">Why: ${esc(g.rule)}${g.key!=='unqualify'&&g.leads.length>1?` <button class="sortbtn" onclick="flipDnp()">${DNP_SORT==='old'?'Oldest first ↑':'Newest first ↓'}</button>`:''}</div>
+    ${g.leads.length?`<div class="sgrows">${sgOrder(g).map((l,j,a)=>(g.key!=='unqualify'&&(j===0||dayOf(a[j-1])!==dayOf(l))?`<div class="sgday">First called ${dayOf(l)?dshort(dayOf(l)):'(no date)'}</div>`:'')+`<div class="sgrow" id="sg-${l.id}">
+      <div class="who"><b>${esc(l.name||'Unnamed')}</b>${phone(l)}</div><div class="last">${l.last_day?`<b>${dshort(l.last_day)}</b><small>last tried · ${l.tries} ${l.tries===1?'try':'tries'}</small>`:'<small>no date in notes</small>'}</div>
       <div class="what">${esc(l.why)}${l.last_note?`<small>Last note: ${esc(l.last_note)}</small>`:''}</div>
       <div class="row">${g.action==='unqualify'?`<button class="vb vb-low" onclick="sgUnqualify(${l.id})">Unqualify</button><button class="vb" onclick="sgDnp(${l.id})">One more try</button>`:
         `<button class="vb vb-dnp" onclick="sgDnp(${l.id})">No pickup</button>`}<button class="vb ghost" onclick="openLead(${l.id})">Picked up</button></div></div>`).join('')}</div>`:'<div class="empty">Nothing here today.</div>'}

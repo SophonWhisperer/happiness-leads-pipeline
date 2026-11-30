@@ -43,6 +43,7 @@ def dnp_suggestions(path=None, today=None):
         last = days[-1] if days else None
         hours = [h for _, h in calls if h is not None]
         r.update(tries=n, days=len(days), last_day=last.isoformat() if last else None,
+                 first_day=days[0].isoformat() if days else None,
                  last_note=(r["call_remarks"] or "").split("-----")[0].strip())
         if n >= MAX_TRIES and len(days) >= MIN_DAYS:
             r["why"] = f"{n} calls on {len(days)} different days, never picked up"
@@ -61,11 +62,14 @@ def dnp_suggestions(path=None, today=None):
                         + "." + when
                         + (f" {left} more before you unqualify." if left > 0 else " One more day of trying before you unqualify."))
             call_now.append(r)
-    call_now.sort(key=lambda r: (r["last_day"] or "", r["inquiry_at"] or ""))
+    # Earliest no-pickup first (the day she first tried them); undated notes fall back to the inquiry day.
+    first = lambda r: (r["first_day"] or (r["inquiry_at"] or "")[:10], r["inquiry_at"] or "")
+    call_now.sort(key=first)
+    tomorrow.sort(key=first)
     unqualify.sort(key=lambda r: r["last_day"] or "")
     return [
         {"key": "call_again", "title": "Call these DNPs again today", "action": "call", "leads": call_now,
-         "rule": f"Leads that haven't picked up, not tried yet today. Oldest attempt first."},
+         "rule": "Leads that haven't picked up, not tried yet today. Grouped by the day you first called them."},
         {"key": "unqualify", "title": "Unqualify: no pickup after 3 tries", "action": "unqualify", "leads": unqualify,
          "rule": f"{MAX_TRIES} or more calls across at least {MIN_DAYS} different days with no pickup."},
         {"key": "tomorrow", "title": "Already tried today", "action": "call", "leads": tomorrow,

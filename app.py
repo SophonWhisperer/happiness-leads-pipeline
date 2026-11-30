@@ -54,7 +54,16 @@ def board(which):
     purple = sum(1 for l in leads if l["verdict"] == "purple" or l["state"] == "registered")
     reg = sum(1 for l in leads if l["state"] == "registered")
     called = sum(1 for l in leads if l["state"] not in ("new", "screened", "ready_to_call", "duplicate"))
+    yr = int(day[:4])
+    for l in leads:
+        if l["state"] == "dnp":  # day of the first unanswered call, so the column can be sorted by it
+            ds = sorted(d for d, _ in suggest.tries(l["call_remarks"], yr) if d)
+            l["dnp_day"] = ds[0].isoformat() if ds else (l["inquiry_at"] or "")[:10]
+            l["dnp_last"] = ds[-1].isoformat() if ds else None
     cols = [{"title": t, "leads": [l for l in leads if l["state"] in s]} for t, s in COLUMNS]
+    for c in cols:
+        if c["title"] == "Did not pick":
+            c["leads"].sort(key=lambda l: (l.get("dnp_day") or "", l["inquiry_at"] or ""))
     return {"which": which, "clock": clock, "columns": cols, "recent": recent,
             "replay_running": bool(REPLAY["proc"] and REPLAY["proc"].poll() is None),
             "metrics": {"leads": len(leads), "called": called, "purple": purple, "registered": reg,
