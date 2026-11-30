@@ -55,6 +55,9 @@ def ensure_sample(path=None):
                           (ad_id, day, s, impr, int(impr / (1.2 + 0.08 * n)), clicks,
                            max(0, int(clicks * 0.25 * conv_rate)), round(1.2 + 0.08 * n, 2)))
 
+def fmt_inr(n):
+    return f"{int(round(n)):,}"
+
 def _norm(t):
     return " ".join((t or "").lower().split())
 
@@ -147,6 +150,9 @@ def analyse(path=None, today=None):
         day_rows[day][b] += 1
         if l["ad_id"] in stats:  # WhatsApp told us which ad the chat started from
             direct += 1
+            stats[l["ad_id"]]["exact"] += 1
+            stats[l["ad_id"]]["exact_purple"] += b in ("purple", "registered")
+            stats[l["ad_id"]]["exact_reached"] += b not in ("dnp", "not_called")
             stats[l["ad_id"]]["leads"] += 1
             stats[l["ad_id"]][b] += 1
             continue
@@ -174,6 +180,7 @@ def analyse(path=None, today=None):
                "leads": round(s["leads"], 1), "purple": round(purple, 1), "registered": round(s["registered"], 1),
                "yellow": round(s["yellow"] + s["blue"], 1), "unqualified": round(s["unqualified"], 1),
                "dnp": round(s["dnp"], 1), "not_called": round(s["not_called"], 1),
+               "exact": int(s["exact"]), "exact_purple": int(s["exact_purple"]), "exact_reached": int(s["exact_reached"]),
                "quality": round(100 * purple / reached) if reached >= 1 else None,
                "cost_per_lead": round(s["spend"] / s["leads"]) if s["leads"] >= 0.5 else None,
                "cost_per_purple": round(s["spend"] / purple) if purple >= 0.5 else None,
@@ -192,7 +199,8 @@ def analyse(path=None, today=None):
                "revenue": round(total["registered"] * DONATION),
                "roi": round(100 * (total["registered"] * DONATION - sp) / sp) if sp else None,
                "unattributed": unattributed, "direct": direct, "sample": sample, "donation": DONATION,
-               "attribution": "direct" if leads and direct >= 0.8 * len(leads) else "estimated"}
+               "attribution": "direct" if leads and direct >= 0.6 * len(leads) else "estimated",
+               "total_leads": len(leads)}
     days = [{"day": d, "spend": round(v["spend"]), "leads": int(v["leads"]),
              "graded": int(v["leads"] - v["not_called"] - v["dnp"]),
              "purple": int(v["purple"] + v["registered"])} for d, v in sorted(day_rows.items()) if d]
@@ -270,7 +278,8 @@ def recommend(ads, summary, days, daily, leads, today, audience=(), info=None):
     for a in active:
         if avg_cpp and a["spend"] >= 0.15 * summary["spend"] and (a["purple"] < 0.5 or (a["cost_per_purple"] or 0) >= 1.6 * avg_cpp):
             add("creative", f"Pause or replace “{a['name']}”",
-                f"₹{a['spend']} spent, {a['purple']} purple leads (estimated) against ₹{avg_cpp} per purple lead overall.", 2)
+                (f"₹{a['spend']} spent; {a['exact']} leads came from it (from the ad card on their WhatsApp chat) and {a['exact_purple']} turned purple, against ₹{avg_cpp} per purple lead overall."
+                 if a.get("exact_reached", 0) >= 8 else f"₹{a['spend']} spent, {a['purple']} purple leads (estimated) against ₹{avg_cpp} per purple lead overall."), 2)
 
     # 4. Creative fatigue: rising frequency or falling click rate.
     per_ad = defaultdict(list)
@@ -294,8 +303,16 @@ def recommend(ads, summary, days, daily, leads, today, audience=(), info=None):
         add("creative", "Test 1-2 new creatives",
             f"Only {len(active)} ad{'s' if len(active) != 1 else ''} running. With 3 or more you can tell which message brings purple leads.", 3)
 
-    # 5. Lead quality per creative (only meaningful when leads are matched to their ad, not split by day).
-    for a in (active if summary.get("attribution") == "direct" else []):
+    # 5. Lead quality per creative, from leads matched to their exact ad via the WhatsApp ad card.
+    sure = [a for a in active if a.get("exact_reached", 0) >= 8]
+    paid = [a for a in sure if a["exact_purple"] >= 2 and a["cost_per_purple"]]
+    if len(sure) >= 2 and paid:
+        best = min(paid, key=lambda a: a["cost_per_purple"])
+        add("creative", f"“{best['name']}” brings purple leads cheapest",
+            f"₹{fmt_inr(best['cost_per_purple'])} per purple lead; {best['exact_purple']} purple from {best['exact_reached']} reached leads "
+            f"({round(100 * best['exact_purple'] / best['exact_reached'])}%), counted from the ad card on each WhatsApp chat. "
+            "Give it the biggest share of the budget and make the next creative a variation of it.", 1)
+    for a in (sure if summary.get("attribution") == "direct" else []):
         called = a["leads"] - a["dnp"] - a["not_called"]
         if called >= 4 and a["unqualified"] / called > 0.55:
             add("creative", f"“{a['name']}” draws many unqualified leads",

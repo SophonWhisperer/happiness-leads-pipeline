@@ -9,7 +9,9 @@ SYSTEM = ("You are the analyst for an Art of Living Happiness Program campaign i
           "or unqualified. Program: Dec 3-6, online, Rs 3000 donation. Answer her question using ONLY the data snapshot given; "
           "quote the numbers you rely on; if the data can't answer it, say what's missing. Be concise: short paragraphs or a few "
           "bullets, plain words, rupees as ₹. End with the one next action you'd take, if there is one. You can't change her ads; "
-          "say where in Ads Manager she'd do it. No health claims in any ad copy you suggest.")
+          "say where in Ads Manager she'd do it. No health claims in any ad copy you suggest. "
+          "Per-ad 'exact', 'exact_purple' and 'exact_reached' count leads matched to their ad from the ad card on their WhatsApp chat: "
+          "trust those over 'leads'/'purple', which also include day-split estimates for unmatched leads.")
 
 def snapshot(path=None):
     if config.get("META_TOKEN"):
@@ -20,7 +22,7 @@ def snapshot(path=None):
         "today": a["today"],
         "summary": a["summary"],
         "ads": [keep(x, ("name", "status", "spend", "conversations", "cost_per_conv", "ctr", "frequency", "leads", "purple",
-                         "unqualified", "dnp", "cost_per_purple", "quality")) for x in a["ads"]],
+                         "unqualified", "dnp", "cost_per_purple", "quality", "exact", "exact_purple", "exact_reached")) for x in a["ads"]],
         "daily": a["days"][-14:],
         "audience_age_gender": a.get("audience", [])[:16],
         "breakdowns": {k: v[:12] for k, v in (a.get("breakdowns") or {}).items()},
