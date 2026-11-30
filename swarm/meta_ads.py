@@ -30,6 +30,42 @@ class AdsError(Exception):
 def init(path=None):
     with db.conn(path) as c:
         c.executescript(SCHEMA)
+        if "refs" not in {r[1] for r in c.execute("pragma table_info(ads)")}:
+            c.execute("alter table ads add column refs text")  # JSON list: post/video ids, links, ad texts (to match WhatsApp's ad card)
+
+def creative_refs(ad_id, cr):
+    """Everything about an ad that WhatsApp's ad card might repeat: ids, links, headlines, texts."""
+    out = [ad_id]
+    def walk(v):
+        if isinstance(v, dict):
+            for k, x in v.items():
+                if k in ("image_hash", "image_crop", "call_to_action_type"):
+                    continue
+                walk(x)
+        elif isinstance(v, list):
+            for x in v:
+                walk(x)
+        elif isinstance(v, (str, int)) and len(str(v)) >= 6:
+            out.append(str(v))
+    for k in ("effective_object_story_id", "object_story_id", "video_id", "instagram_permalink_url", "object_url",
+              "link_url", "body", "title", "object_story_spec", "asset_feed_spec"):
+        walk(cr.get(k))
+    sid = cr.get("effective_object_story_id") or ""
+    if "_" in sid:
+        out.append(sid.split("_", 1)[1])  # the post id on its own
+    return list(dict.fromkeys(out))[:60]
+
+def _first_text(cr, keys):
+    spec = cr.get("object_story_spec") or {}
+    feed = cr.get("asset_feed_spec") or {}
+    for k in keys:
+        for v in ((spec.get("link_data") or {}).get(k), (spec.get("video_data") or {}).get(k)):
+            if v:
+                return v
+    for k, f in (("message", "bodies"), ("name", "titles"), ("title", "titles")):
+        if k in keys and feed.get(f):
+            return (feed[f][0] or {}).get("text")
+    return None
 
 def _get(url, params=None):
     if params:
@@ -95,7 +131,8 @@ def sync(since="2026-11-15", until=None, path=None):
     for ad_id, r in ads.items():
         try:
             a = _get(f"{API}/{ad_id}", {"access_token": token,
-                                        "fields": "name,effective_status,creative{thumbnail_url,body,title}"})
+                                        "fields": "name,effective_status,creative{thumbnail_url,body,title,effective_object_story_id,object_story_id,"
+                                                  "video_id,instagram_permalink_url,object_url,link_url,object_story_spec,asset_feed_spec}"})
         except AdsError:
             a = {}
         cr = a.get("creative", {})
@@ -103,9 +140,11 @@ def sync(since="2026-11-15", until=None, path=None):
         root = __import__("pathlib").Path(__file__).resolve().parent.parent / "data" / "creatives"
         thumb = f"/creatives/{local}" if local and (root / local).exists() else cr.get("thumbnail_url")
         with db.conn(path) as c:
-            c.execute("insert or replace into ads values(?,?,?,?,?,?,?,?,0)",
-                      (ad_id, r["ad_name"], r.get("campaign_name"), r.get("adset_name"), a.get("effective_status"),
-                       thumb, cr.get("body"), cr.get("title")))
+            c.execute("insert or replace into ads(ad_id,name,campaign,adset,status,thumbnail,body,title,sample,refs)"
+                      " values(?,?,?,?,?,?,?,?,0,?)",
+                      (ad_id, r["ad_name"], r.get("campaign_name"), r.get("adset_name"), a.get("effective_status"), thumb,
+                       cr.get("body") or _first_text(cr, ("message",)), cr.get("title") or _first_text(cr, ("name", "title")),
+                       json.dumps(creative_refs(ad_id, cr), ensure_ascii=False)))
     from . import meta_insights
     extra_errors = meta_insights.sync_extra(token, acct, since, until, path)
     with db.conn(path) as c:

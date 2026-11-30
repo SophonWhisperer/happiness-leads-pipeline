@@ -134,19 +134,45 @@ def name_map(store):
         names.update(found[src])
     return names
 
-def ad_context(c, message_pk):
-    """Click-to-WhatsApp chats open with a preview of the ad (headline, link). WhatsApp keeps that
-    preview as a data item on the first message. Returns its text, or None."""
+def _strings(blob, min_len=4):
+    """Readable text runs inside a binary blob (WhatsApp keeps the ad card as a small binary record)."""
+    if blob is None:
+        return []
+    if isinstance(blob, str):
+        return [blob]
+    text = bytes(blob).decode("utf-8", "ignore")
+    return [s.strip() for s in re.split(r"[\x00-\x1f\x7f]+", text) if len(s.strip()) >= min_len]
+
+def _card(c, table, message_pk, want):
     try:
-        cols = [r[1] for r in c.execute("pragma table_info(ZWAMESSAGEDATAITEM)")]
+        cols = [r[1] for r in c.execute(f"pragma table_info({table})")]
     except sqlite3.Error:
-        return None
-    want = [x for x in ("ZTITLE", "ZSUMMARY", "ZMATCHEDTEXT", "ZCONTENT1", "ZCONTENT2") if x in cols]
+        return []
+    want = [x for x in want if x in cols]
     if "ZMESSAGE" not in cols or not want:
-        return None
-    r = c.execute(f"select {','.join(want)} from ZWAMESSAGEDATAITEM where ZMESSAGE=? limit 1", (message_pk,)).fetchone()
-    text = " | ".join(str(v) for v in (r or []) if v)
-    return text or None
+        return []
+    out = []
+    for r in c.execute(f"select {','.join(want)} from {table} where ZMESSAGE=?", (message_pk,)).fetchall():
+        for v in r:
+            out += _strings(v)
+    return out
+
+def ad_context(c, message_pks):
+    """Click-to-WhatsApp chats open with the ad card (headline, text, link to the ad). WhatsApp keeps it with
+    the chat's first messages: as a media item's metadata (newer app) or a data item (older). Returns its text, or None."""
+    if isinstance(message_pks, int):
+        message_pks = [message_pks]
+    parts = []
+    for pk in message_pks:
+        parts += _card(c, "ZWAMEDIAITEM", pk, ("ZMETADATA", "ZMEDIAURL", "ZTITLE", "ZAUTHORNAME"))
+        parts += _card(c, "ZWAMESSAGEDATAITEM", pk, ("ZTITLE", "ZSUMMARY", "ZMATCHEDTEXT", "ZCONTENT1", "ZCONTENT2"))
+        if parts:
+            break
+    seen = []
+    for p in parts:
+        if p not in seen:
+            seen.append(p)
+    return " | ".join(seen)[:2000] or None
 
 def to_dt(apple_seconds):
     # Stored in UTC seconds since 2001-01-01; shown in the Mac's local time.
@@ -181,7 +207,7 @@ def new_inquiries(since, store_path=None, first_hour_msgs=3):
             first = msgs[0]["at"]
             texts = [m["text"].strip() for m in msgs
                      if not m["me"] and m["text"] and m["at"] - first < 3600][:first_hour_msgs]
-            ad_ref = ad_context(c, msgs[0]["pk"])
+            ad_ref = ad_context(c, [m["pk"] for m in msgs[:3]])
             jid = ch["jid"]
             phone = lids.get(jid) if jid.endswith("@lid") else jid.split("@")[0]
             name = real_name(ch["name"]) or names.get(jid) or names.get(jid.split("@")[0]) or (names.get(phone) if phone else None) or ""

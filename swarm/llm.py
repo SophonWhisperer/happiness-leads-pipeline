@@ -17,13 +17,14 @@ CANDIDATES = [f"{HOME}/.local/bin/claude", f"{HOME}/.claude/local/claude", "/opt
               "/usr/local/bin/claude", f"{HOME}/.npm-global/bin/claude", f"{HOME}/.bun/bin/claude"]
 GLOBS = [f"{HOME}/.nvm/versions/node/*/bin/claude", f"{HOME}/.volta/bin/claude",
          f"{HOME}/Library/Application Support/Claude/claude-code/*/claude",
-         f"{HOME}/Library/Application Support/Claude/claude-code/*/*/claude"]
+         f"{HOME}/Library/Application Support/Claude/claude-code/*/*/claude",
+         f"{HOME}/Library/Application Support/Claude/claude-code/*/*/claude.app/Contents/MacOS/claude"]  # inside the Claude app
 
 def claude_bin():
     """Path to the `claude` command, or None. CLAUDE_BIN in settings.env wins."""
-    own = (config.get("CLAUDE_BIN") or "").strip()
-    if own:
-        return os.path.expanduser(own)
+    own = os.path.expanduser((config.get("CLAUDE_BIN") or "").strip().strip('"'))
+    if own and os.path.isfile(own):
+        return own  # (a path inside the Claude app changes when the app updates; then we search again)
     found = shutil.which("claude")
     if found:
         return found
