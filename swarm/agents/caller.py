@@ -5,7 +5,7 @@ bolna = real call through Bolna. Results come back on the /webhooks/bolna endpoi
 Hard guardrails live here, not in the prompt: consent, calling hours, and the demo allowlist.
 """
 import json, datetime as dt, urllib.request
-from .. import config, db
+from .. import config, db, net
 
 OPENING = ("Namaste, main Art of Living ki taraf se ek AI assistant bol rahi hoon. "
            "Aapne WhatsApp pe Happiness Program ke baare mein poocha tha. "
@@ -40,5 +40,5 @@ def start(lead, script=None):
                        "user_data": {"lead_id": lead["id"], "name": lead["name"] or ""}}).encode()
     req = urllib.request.Request("https://api.bolna.ai/call", data=body, method="POST", headers={
         "Authorization": f"Bearer {config.get('BOLNA_API_KEY')}", "Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=20) as r:
+    with net.urlopen(req, timeout=20) as r:
         return json.loads(r.read()).get("execution_id", "bolna"), ""

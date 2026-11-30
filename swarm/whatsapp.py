@@ -1,6 +1,6 @@
 """WhatsApp Cloud API: parse inbound webhooks, send messages. Sim mode only logs."""
 import json, urllib.request
-from . import config, db
+from . import config, db, net
 
 def parse_webhook(payload):
     """Yield (name, phone, text, ad_id) from a Meta webhook body.
@@ -29,6 +29,6 @@ def send_template(lead, template, params):
     req = urllib.request.Request(f"https://graph.facebook.com/v21.0/{phone_id}/messages",
                                  data=json.dumps(body).encode(), method="POST",
                                  headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"})
-    urllib.request.urlopen(req, timeout=20).read()
+    net.urlopen(req, timeout=20).read()
     with db.conn() as c:
         db.log(c, lead["id"], "whatsapp", lead["state"], lead["state"], {"sent": detail})

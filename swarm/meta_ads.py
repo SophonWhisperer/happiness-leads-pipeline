@@ -4,7 +4,7 @@ Needs META_TOKEN (scope ads_read only) and META_AD_ACCOUNT in settings.env. Noth
 change a campaign: it only calls GET endpoints of the Marketing API.
 """
 import json, urllib.request, urllib.parse, urllib.error, datetime as dt
-from . import config, db
+from . import config, db, net
 
 API = "https://graph.facebook.com/v21.0"
 CONV = "onsite_conversion.messaging_conversation_started_7d"
@@ -35,7 +35,7 @@ def _get(url, params=None):
     if params:
         url += "?" + urllib.parse.urlencode(params)
     try:
-        with urllib.request.urlopen(url, timeout=30) as r:
+        with net.urlopen(url, timeout=30) as r:
             return json.loads(r.read())
     except urllib.error.HTTPError as e:
         err = json.loads(e.read() or b"{}").get("error", {})
