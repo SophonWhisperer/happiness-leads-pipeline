@@ -106,6 +106,8 @@ def match_ads(path=None):
             tags = {}
         by = {a["ad_id"]: a["ad_id"] for a in ads} | {norm(a["name"]): a["ad_id"] for a in ads}
         tags = {norm(k): by.get(norm(v)) for k, v in tags.items() if by.get(norm(v)) and len(norm(k)) >= 3}
+        from . import flywheel  # approved drafts that are live in Meta: their opening message names the ad
+        tags.update({k: v for k, v in flywheel.phrase_map(ads).items() if len(k) >= 3})
         if tags:
             for l in c.execute("select id, ad_message from leads where ad_message is not null and (ad_id is null or ad_id='')").fetchall():
                 msg = norm(l["ad_message"])
@@ -224,11 +226,15 @@ def analyse(path=None, today=None):
     audience = audience_rows(aud)
     info = meta_insights.load(path)
     recs = recommend(out, summary, days, daily, leads, today, audience, info)
+    from . import flywheel  # quick actions on each recommendation, and how approved drafts are doing
+    flywheel.actions_for(recs, out)
+    launched = flywheel.tracking(out, path)
     if exact_mode and unmatched["leads"]:
         summary["unmatched"] = {"leads": int(unmatched["leads"]), "purple": int(unmatched["purple"] + unmatched["registered"]),
                                 "unqualified": int(unmatched["unqualified"]), "dnp": int(unmatched["dnp"]),
                                 "yellow": int(unmatched["yellow"] + unmatched["blue"])}
-    return {"ads": out, "summary": summary, "days": days, "recommendations": recs, "today": today, "audience": audience, **info}
+    return {"ads": out, "summary": summary, "days": days, "recommendations": recs, "today": today, "audience": audience,
+            "launched": launched, **info}
 
 AGE_GROUPS = [("18-24", ["18-24"]), ("25-34", ["25-34"]), ("35-44", ["35-44"]), ("45-54", ["45-54"]), ("55+", ["55-64", "65+"])]
 

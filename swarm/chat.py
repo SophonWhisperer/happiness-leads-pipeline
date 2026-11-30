@@ -30,6 +30,7 @@ def snapshot(path=None):
         "ad_sets": [keep(s, ("name", "status", "daily_budget", "optimization_goal", "bid_strategy", "learning")) for s in a.get("adsets", [])],
         "budget_changes": a.get("budget_changes", []),
         "recommendations": [keep(r, ("kind", "title", "why")) for r in a["recommendations"]],
+        "approved_creative_drafts": a.get("launched", []),
     }
     run = diagnose.CURRENT.get("run")
     if run and run.plan:

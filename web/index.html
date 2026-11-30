@@ -72,6 +72,26 @@ details.sg>summary h2::before{content:"▸ ";color:var(--muted)}details.sg[open]
 .recgrp{display:grid;gap:6px;margin-bottom:10px}.recgrp h4{margin:4px 0 0;font:600 12px var(--body);text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
 details.rec>summary{cursor:pointer;list-style:none;display:flex;gap:6px;align-items:flex-start}details.rec>summary::-webkit-details-marker{display:none}
 details.rec p{margin:4px 0 0}
+.fly{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:6px 0;margin-bottom:2px}
+.fyh{font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin-right:10px}
+.fn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:5px 11px;font-size:12.5px;font-weight:600;color:var(--muted);transition:all .3s}
+.fn i{width:8px;height:8px;border-radius:50%;opacity:.5}.fn.you{border-style:dashed;font-weight:500}.fa{color:var(--muted);padding:0 6px}
+.fn.on{color:var(--fg);border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 18%,transparent)}.fn.on i{opacity:1}
+.fn.busy i{animation:pulse 1s infinite}@keyframes pulse{50%{transform:scale(1.6)}}
+.qas{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 2px}
+.qa{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--accent);color:var(--accent);background:transparent;border-radius:999px;padding:3px 10px;font:600 12px var(--body);cursor:pointer}
+.qa.go{background:var(--accent);color:#fff}.qa .qb{width:16px;height:16px;border-radius:4px;display:inline-grid;place-items:center;font-size:8.5px;color:#fff}
+.ag-CR{background:#d0711b}.ag-AA{background:#d0711b}.ag-CP{background:#3a68d4}
+#flyPanel{width:min(760px,100%)}.flyp .head{display:flex;gap:12px;align-items:center}.flyp .av{width:38px;height:38px;border-radius:10px;display:grid;place-items:center;color:#fff;font:600 13px var(--display)}
+.flyp .live{margin-left:auto;white-space:nowrap;font-size:11.5px;font-weight:600;color:#d0711b;border:1px solid #d0711b55;padding:2px 9px;border-radius:999px}.flyp .live.ok{color:var(--good,#2e7d32);border-color:#2e7d3255}
+.flog div{display:flex;gap:10px;padding:5px 0;border-top:1px solid var(--line);font-size:12.5px}.flog time{color:var(--muted);width:38px;flex:none;font-variant-numeric:tabular-nums}
+.flog .y{color:#2e7d32;font-weight:600}.flog .n{color:#b3261e;font-weight:600}
+.dcards{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+.dcard{border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--bg);display:grid}
+.dcard img{width:100%;aspect-ratio:1;object-fit:cover;display:block}.dcard .b{padding:10px;display:grid;gap:4px;font-size:12.5px}
+.dcard small{color:var(--muted)}.dcard .flag{color:#b3261e;font-weight:600}.dcard .row{gap:6px}
+.howto{background:var(--bg);border-radius:10px;padding:10px 12px;font-size:12.5px}.howto code{background:var(--surface);padding:1px 5px;border-radius:4px}
+.lch{border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin:8px 0;font-size:12.5px}.lch b{display:block}.lch.win{border-color:#2e7d32}
 #audTable{max-width:560px}#adsTable tr.um td{color:var(--muted);font-style:italic}#audTable td small,#adsTable td small{display:block;color:var(--muted);font-size:11px}
 #audTable td.good{background:rgba(60,160,90,.16)}#audTable td.bad{background:rgba(210,70,70,.14)}
 label.btn{cursor:pointer}
@@ -288,6 +308,13 @@ details.more .lead{border:0;border-top:1px solid var(--line);border-radius:0;pad
 </section>
 <section id="suggView" class="sugg" hidden><div id="suggBody" class="hint">Loading…</div></section>
 <section id="adsView" class="adsv" hidden>
+  <div class="fly" id="fly"><span class="fyh">The flywheel</span>
+    <span class="fn" id="fw-data"><i style="background:#23897c"></i>Meta + WhatsApp + your calls</span><span class="fa">→</span>
+    <span class="fn" id="fw-insight"><i style="background:var(--accent)"></i>Insight</span><span class="fa">→</span>
+    <span class="fn" id="fw-agent"><i style="background:#d0711b"></i>Agent drafts the fix</span><span class="fa">→</span>
+    <span class="fn you" id="fw-you">You approve &amp; launch in Ads Manager</span><span class="fa">→</span>
+    <span class="fn" id="fw-leads"><i style="background:#3a68d4"></i>New leads, called &amp; coloured</span><span class="fa">↺</span>
+    <span class="fn" id="fw-result"><i style="background:#23897c"></i>Result vs the old ad</span></div>
   <div class="adsmain">
     <div id="adsNote" class="note" hidden></div>
     <div class="tiles" id="adsTiles"></div>
@@ -308,6 +335,7 @@ details.more .lead{border:0;border-top:1px solid var(--line);border-radius:0;pad
   <aside class="panel recs"><div class="row" style="justify-content:space-between;align-items:center"><h3>Recommendations</h3>
     <span class="row"><button class="btn ghost" id="syncBtn" onclick="syncAds()">Refresh from Meta</button></span></div>
     <div class="out" id="syncOut"></div>
+    <div id="launched"></div>
     <div id="recs"></div>
     <p class="hint">Suggestions only. Nothing changes in Ads Manager unless you do it.</p></aside>
 </section>
@@ -328,6 +356,7 @@ details.more .lead{border:0;border-top:1px solid var(--line);border-radius:0;pad
   </aside>
 </main>
 <div class="drawer" id="drawer" hidden></div>
+<div class="drawer flyp" id="flyPanel" hidden></div>
 <script>
 let DB='live', timer=null;
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -562,9 +591,11 @@ async function loadAds(){
   document.getElementById('adsAttr').textContent=(est?`* Estimated: ${m.direct?m.direct+' of '+m.total_leads+' leads are matched to their ad from the WhatsApp ad card; the rest are':'leads are'} split across that day's ads by share of chats. `:
     `${m.direct} of ${m.total_leads} leads are matched to their exact ad from the ad card on their WhatsApp chat${m.unmatched?`; the other ${m.unmatched.leads} are on the "Not matched" line`:''}. Per purple uses only matched leads. `)+
     `Quality = purple leads out of leads you reached. ROI counts ₹${fmt(m.donation)} per registration against spend.`;
+  RECS=r.recommendations;
   const GROUPS=[['budget','Budget and delivery'],['creative','Creatives'],['audience','Who sees the ads'],['ops','Calling']];
   document.getElementById('recs').innerHTML=GROUPS.map(([k,t])=>{const xs=r.recommendations.filter(x=>(x.kind===k)||(k==='audience'&&x.kind==='targeting'));
-    return xs.length?`<div class="recgrp"><h4>${t} · ${xs.length}</h4>${xs.map(x=>`<details class="rec p${x.priority}"><summary><b>${esc(x.title)}</b></summary><p>${esc(x.why)}</p>${x.steps?`<p>How: ${esc(x.steps)}</p>`:''}</details>`).join('')}</div>`:''}).join('')||'<div class="empty">Nothing to change today.</div>';
+    return xs.length?`<div class="recgrp"><h4>${t} · ${xs.length}</h4>${xs.map(x=>`<details class="rec p${x.priority}"><summary><div><b>${esc(x.title)}</b>${(x.actions||[]).length?`<div class="qas">${x.actions.map((a,j)=>`<button class="qa ${j===0&&a.agent==='CR'?'go':''}" onclick="event.preventDefault();quick(${RECS.indexOf(x)},${j})"><span class="qb ag-${a.agent}">${a.agent}</span>${esc(a.label)}</button>`).join('')}</div>`:''}</div></summary><p>${esc(x.why)}</p>${x.steps?`<p>How: ${esc(x.steps)}</p>`:''}</details>`).join('')}</div>`:''}).join('')||'<div class="empty">Nothing to change today.</div>';
+  renderLaunched(r.launched||[]);fwSet(['data','insight'].concat((r.launched||[]).some(l=>l.leads)?['leads']:[],(r.launched||[]).some(l=>l.winner!=null)?['result']:[]));
   document.getElementById('syncBtn').hidden=!r.connected;
   const au=r.audience||[], avg=m.cost_per_conv;document.getElementById('audPanel').hidden=!au.length;
   const ages=[...new Set(au.map(x=>x.age))], cell=(a,g)=>{const x=au.find(y=>y.age===a&&y.gender===g);if(!x)return'<td>–</td>';
@@ -573,6 +604,54 @@ async function loadAds(){
   BD=r;renderBD();
   document.getElementById('audTable').innerHTML=`<thead><tr><th>Age</th><th>Women</th><th>Men</th></tr></thead><tbody>${ages.map(a=>`<tr><th>${a}</th>${cell(a,'female')}${cell(a,'male')}</tr>`).join('')}</tbody><tfoot><tr><th>Average</th><td colspan="2">₹${fmt(avg)} per chat</td></tr></tfoot>`;
 }
+let RECS=[], FJOB=null, FTIMER=null;
+function fwSet(on,busy){['data','insight','agent','you','leads','result'].forEach(k=>{const e=document.getElementById('fw-'+k);if(e){e.classList.toggle('on',on.includes(k));e.classList.toggle('busy',busy===k)}})}
+function renderLaunched(ls){const el=document.getElementById('launched');if(!el)return;
+  el.innerHTML=ls.length?`<div class="recgrp"><h4>Drafts you approved · ${ls.length}</h4>${ls.map(l=>`<div class="lch ${l.winner?'win':''}"><b>${esc(l.name)}${l.replaces?` <small class="hint">replacing “${esc(l.replaces)}”</small>`:''}</b>${esc(l.status)}</div>`).join('')}</div>`:''}
+const flyp=()=>document.getElementById('flyPanel');
+function quick(i,j){const r=RECS[i],a=r.actions[j];
+  if(a.do==='calls'){setView('today');return}
+  if(a.do==='steps'){const p=flyp();p.hidden=false;p.innerHTML=`<div class="head"><div class="av ag-AA">AA</div><div><b>Ads Analyst</b><div class="hint">${esc(r.title)}</div></div><button class="btn ghost" style="margin-left:auto" onclick="flyp().hidden=true">Close</button></div>
+    <p>${esc(r.why)}</p><div class="howto"><b>Steps in Ads Manager</b><ol>${String(r.steps).split(/\s*→\s*|\.\s+/).filter(Boolean).map(s=>`<li>${esc(s)}</li>`).join('')}</ol></div><p class="hint">Nothing changes until you do it in Ads Manager.</p>`;return}
+  runAgent(a.do,a.ad,r.title)}
+async function runAgent(kind,ad,why){
+  const r=await fetch('/api/flywheel/run',{method:'POST',body:JSON.stringify({do:kind,ad})}).then(r=>r.json());
+  if(r.error){alertLine(r.error);return}
+  FJOB={id:r.job,kind,ad,why,seen:-1};fwSet(['data','insight','agent'],'agent');
+  const p=flyp();p.hidden=false;p.innerHTML=`<div class="head"><div class="av ag-CR">CR</div><div><b>Creative agent</b><div class="hint">${kind==='variations'?'Making variations of':'Fixing'}: ${esc(why)}</div></div><span class="live" id="fLive">● working</span><button class="btn ghost" onclick="flyp().hidden=true">Close</button></div>
+    <div class="flog" id="fLog"></div><div id="fOut"></div>`;
+  clearInterval(FTIMER);FTIMER=setInterval(pollAgent,600);pollAgent()}
+function alertLine(t){const o=document.getElementById('syncOut');if(o)o.textContent=t}
+async function pollAgent(){if(!FJOB)return;const j=await fetch('/api/flywheel/job/'+FJOB.id).then(r=>r.json()).catch(()=>null);if(!j||j.error)return;
+  const log=document.getElementById('fLog');if(!log)return;
+  log.innerHTML=j.log.map(l=>`<div><time>${l.t.toFixed(1)}s</time><span class="${l.ok===true?'y':l.ok===false?'n':''}">${l.ok===true?'✓ ':l.ok===false?'⚠ ':''}${esc(l.text)}</span></div>`).join('');
+  const live=document.getElementById('fLive');
+  if(j.status==='running'){live.textContent=`● working · ${j.log.length?j.log[j.log.length-1].t.toFixed(0):0}s`;return}
+  clearInterval(FTIMER);live.textContent=j.status==='done'?'✓ drafts ready':'stopped';live.classList.toggle('ok',j.status==='done');
+  if(j.status==='done'){fwSet(['data','insight','agent','you'],'you');renderDrafts(j)}}
+function renderDrafts(j){const out=document.getElementById('fOut');
+  out.innerHTML=`<h4 style="margin:14px 0 8px">Drafts to approve</h4><div class="dcards">${j.drafts.map((d,i)=>`<div class="dcard" id="dc-${i}"><img id="dimg-${i}" alt="${esc(d.headline)}"><div class="b"><b>${esc(d.name)}</b><small>${esc(d.answers||'')}</small>
+    <div>${esc(d.primary_text||'')}</div><small>Opening message: “${esc(d.message)}”</small>${d.flag?`<span class="flag">${esc(d.flag)}</span>`:''}
+    <div class="row"><button class="btn" onclick="approveDraft(${i})" ${d.approved?'disabled':''}>${d.approved?'Approved ✓':'Approve'}</button><button class="btn ghost" onclick="downloadDraft(${i})">Download</button><button class="btn ghost" onclick="runAgent(FJOB.kind,FJOB.ad,FJOB.why)">Redo</button></div></div></div>`).join('')}</div><div id="fHow"></div>`;
+  FJOB.drafts=j.drafts;j.drafts.forEach((d,i)=>drawCard(d,u=>{const im=document.getElementById('dimg-'+i);if(im)im.src=u}))}
+function wrap(ctx,text,maxW){const words=String(text||'').split(/\s+/),lines=[];let cur='';for(const w of words){const t=cur?cur+' '+w:w;if(ctx.measureText(t).width>maxW&&cur){lines.push(cur);cur=w}else cur=t}if(cur)lines.push(cur);return lines}
+function drawCard(d,cb){const S=1080,c=document.createElement('canvas');c.width=c.height=S;const x=c.getContext('2d');
+  const finish=()=>{const g=x.createLinearGradient(0,S*0.35,0,S);g.addColorStop(0,'rgba(20,14,40,0)');g.addColorStop(1,'rgba(20,14,40,.88)');x.fillStyle=g;x.fillRect(0,0,S,S);
+    x.fillStyle='#fff';x.font='600 86px "Space Grotesk", sans-serif';let y=S-330;const hl=wrap(x,d.headline,S-140);y=S-210-hl.length*96;hl.forEach(l=>{x.fillText(l,70,y);y+=96});
+    x.font='400 40px Inter, sans-serif';x.fillStyle='rgba(255,255,255,.88)';wrap(x,d.sub,S-140).slice(0,2).forEach(l=>{x.fillText(l,70,y+10);y+=52});
+    x.font='600 30px Inter, sans-serif';x.fillStyle='rgba(255,255,255,.75)';x.fillText('Happiness Program · Dec 3-6 · Live online',70,S-60);
+    try{cb(c.toDataURL('image/png'))}catch(e){cb('')}};
+  const base=()=>{const g=x.createLinearGradient(0,0,S,S);g.addColorStop(0,'#6e4fc0');g.addColorStop(1,'#d0711b');x.fillStyle=g;x.fillRect(0,0,S,S)};
+  if(d.image){const im=new Image();im.onload=()=>{const r=Math.max(S/im.width,S/im.height),w=im.width*r,h=im.height*r;x.drawImage(im,(S-w)/2,(S-h)/2,w,h);finish()};im.onerror=()=>{base();finish()};im.src=d.image}else{base();finish()}}
+function downloadDraft(i){const d=FJOB.drafts[i];drawCard(d,u=>{const a=document.createElement('a');a.href=u;a.download=(d.name||'creative').replace(/\W+/g,'-').toLowerCase()+'.png';a.click()})}
+async function approveDraft(i){const r=await fetch('/api/flywheel/approve',{method:'POST',body:JSON.stringify({job:FJOB.id,i})}).then(r=>r.json());
+  if(r.error){alertLine(r.error);return}const d=FJOB.drafts[i];d.approved=true;
+  const b=document.querySelector(`#dc-${i} .btn`);if(b){b.textContent='Approved ✓';b.disabled=true}
+  document.getElementById('fHow').innerHTML=`<div class="howto" style="margin-top:12px"><b>Launch “${esc(d.name)}” in Ads Manager</b><ol>
+    <li>Download the image.</li><li>Ads Manager → ${FJOB.ad?`tick “${esc(FJOB.ad)}” → Duplicate`:'your ad set → Create ad'}.</li>
+    <li>Swap in the image and paste the primary text.</li><li>Message template → greeting: <code>${esc(d.message)}</code></li><li>Publish.</li></ol>
+    That greeting ties every chat to this ad. Its result shows under <b>Drafts you approved</b>, against ${FJOB.ad?`“${esc(FJOB.ad)}”`:'your other ads'}, after ${3} days.</div>`;
+  fwSet(['data','insight','agent','you']);loadAds()}
 let BD=null, BDDIM='placement';
 const BDL={placement:'Placement',region:'Region',device:'Device',hour:'Time of day'};
 function renderBD(){
