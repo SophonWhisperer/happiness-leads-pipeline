@@ -421,9 +421,10 @@ def one_per_ad(recs, ads):
                  "spend_share": round(spend[name] / tot, 3)}
             by_ad[name] = m
             keep.append(m)
+    short = {"lead": "it brings the wrong leads", "quality": "Meta ranks it below average",
+             "tiring": "people are tired of it", "dropoff": "viewers drop off in the first seconds"}
     for name, m in by_ad.items():
-        if len(m["parts"]) > 1:
-            m["title"] = f"“{name}”: " + " · ".join(m.pop("parts"))
-        else:
-            m.pop("parts")
+        if len(m.pop("parts")) > 1:
+            said = [short[p] for p in m["problems"]]
+            m["title"] = f"“{name}”: " + ", ".join(said[:-1]) + " and " + said[-1]
     return keep

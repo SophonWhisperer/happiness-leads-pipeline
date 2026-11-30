@@ -53,9 +53,9 @@ def actions_for(recs, ads):
             steps("Give it its own ad set", f"{AM} → Ads → tick {q(named[0])} → Duplicate → New ad set → set ₹100-150/day → Publish.")
         elif r.get("problems"):  # one suggestion per ad (ads_analysis.one_per_ad): the fix follows the problem
             ad, p = r["ad"], r["problems"]
-            if r.get("spend_share", 1) < 0.1 and "lead" not in p:
+            if r.get("spend_share", 1) < 0.1:
                 steps(f"Pause {q(ad)}", f"{AM} → Ads → find {q(ad)} → switch the toggle off. It gets under 10% of your spend, "
-                      "so rebuilding it isn't worth it; the budget moves to your stronger ads.")
+                      "so fixing it isn't worth it; the budget moves to your stronger ads.")
             elif "lead" in p:
                 steps("Edit the ad text", f"{AM} → Ads → open {q(ad)} → Edit → Primary text → add: “Live online, Dec 3-6. ₹3,000 donation.” → Publish. "
                       "The chats are cheap but the wrong people: saying the donation up front filters them before they message.")
