@@ -7,10 +7,30 @@ Two ways to reach Claude, picked automatically:
   none         neither: callers fall back to their plain rules.
 Force one with LLM_BACKEND=api|claude_code|none in settings.env.
 """
-import json, os, re, shutil, subprocess, tempfile
+import glob, json, os, re, shutil, subprocess, tempfile
 from . import config
 
 _client = None
+HOME = os.path.expanduser("~")
+# Where Claude Code usually lives on a Mac. The app may be started from a shell whose PATH misses these.
+CANDIDATES = [f"{HOME}/.local/bin/claude", f"{HOME}/.claude/local/claude", "/opt/homebrew/bin/claude",
+              "/usr/local/bin/claude", f"{HOME}/.npm-global/bin/claude", f"{HOME}/.bun/bin/claude"]
+GLOBS = [f"{HOME}/.nvm/versions/node/*/bin/claude", f"{HOME}/.volta/bin/claude",
+         f"{HOME}/Library/Application Support/Claude/claude-code/*/claude",
+         f"{HOME}/Library/Application Support/Claude/claude-code/*/*/claude"]
+
+def claude_bin():
+    """Path to the `claude` command, or None. CLAUDE_BIN in settings.env wins."""
+    own = (config.get("CLAUDE_BIN") or "").strip()
+    if own:
+        return os.path.expanduser(own)
+    found = shutil.which("claude")
+    if found:
+        return found
+    for f in CANDIDATES + sorted((g for pat in GLOBS for g in glob.glob(pat)), reverse=True):
+        if os.path.isfile(f) and os.access(f, os.X_OK):
+            return f
+    return None
 
 def backend():
     b = (config.get("LLM_BACKEND") or "").strip()
@@ -18,7 +38,7 @@ def backend():
         return b
     if config.get("ANTHROPIC_API_KEY"):
         return "api"
-    return "claude_code" if shutil.which("claude") else "none"
+    return "claude_code" if claude_bin() else "none"
 
 def available():
     return backend() in ("api", "claude_code")
@@ -31,7 +51,7 @@ def _parse(text):
 
 def _claude_code_text(system, user, timeout):
     env = {k: v for k, v in os.environ.items() if k != "ANTHROPIC_API_KEY"}
-    cmd = ["claude", "-p", "--output-format", "json", "--tools", "",
+    cmd = [claude_bin() or "claude", "-p", "--output-format", "json", "--tools", "",
            "--model", config.get("CLAUDE_CODE_MODEL", "sonnet"), "--system-prompt", system]
     with tempfile.TemporaryDirectory() as cwd:
         r = subprocess.run(cmd, input=user, capture_output=True, text=True, timeout=timeout, cwd=cwd, env=env)
@@ -59,7 +79,7 @@ def ask_text(system, user, max_tokens=1200, timeout=180):
 
 def _claude_code(system, user, timeout):
     env = {k: v for k, v in os.environ.items() if k != "ANTHROPIC_API_KEY"}  # use the signed-in plan
-    cmd = ["claude", "-p", "--output-format", "json", "--tools", "",
+    cmd = [claude_bin() or "claude", "-p", "--output-format", "json", "--tools", "",
            "--model", config.get("CLAUDE_CODE_MODEL", "sonnet"), "--system-prompt", system + "\nReply with JSON only."]
     with tempfile.TemporaryDirectory() as cwd:  # empty folder: it has nothing to look at but the prompt
         r = subprocess.run(cmd, input=user, capture_output=True, text=True, timeout=timeout, cwd=cwd, env=env)
