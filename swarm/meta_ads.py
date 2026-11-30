@@ -106,9 +106,12 @@ def sync(since="2026-11-15", until=None, path=None):
             c.execute("insert or replace into ads values(?,?,?,?,?,?,?,?,0)",
                       (ad_id, r["ad_name"], r.get("campaign_name"), r.get("adset_name"), a.get("effective_status"),
                        thumb, cr.get("body"), cr.get("title")))
+    from . import meta_insights
+    extra_errors = meta_insights.sync_extra(token, acct, since, until, path)
     with db.conn(path) as c:
-        c.execute("insert or replace into meta_sync values(1, ?, null)", (dt.datetime.now().isoformat(timespec="seconds"),))
-    return {"ads": len(ads), "rows": len(rows), "since": since, "until": until}
+        c.execute("insert or replace into meta_sync values(1, ?, ?)", (dt.datetime.now().isoformat(timespec="seconds"),
+                  ("Some Meta data couldn't be read: " + ", ".join(extra_errors)) if extra_errors else None))
+    return {"ads": len(ads), "rows": len(rows), "since": since, "until": until, "partial": extra_errors}
 
 def last_sync(path=None):
     init(path)

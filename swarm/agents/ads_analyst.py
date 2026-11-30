@@ -23,6 +23,12 @@ def run(path=None, say=lambda *a: None, brief=None, phase="numbers", data=None):
         a = ads_analysis.analyse(path)
         s = a["summary"]
         say(f"₹{s['spend']:,} spent, {s['leads']} leads, ₹{s['cost_per_purple'] or '–'} per purple lead")
+        bd = a.get("breakdowns") or {}
+        if bd:
+            say("Also read: " + ", ".join(f"{len(v)} {k} segments" for k, v in bd.items()))
+        ch = a.get("budget_changes") or []
+        if ch and ch[-1].get("old"):
+            say(f"Budget changed ₹{round(ch[-1]['old'])} → ₹{round(ch[-1]['new'])} on {ch[-1]['day'][5:]}")
         for r in (a.get("audience") or [])[:1]:
             say(f"Audience: {r.get('gender', '')} {r.get('age', '')} costs ₹{r.get('cost_per_conv') or '–'} per chat")
         for ad in a["ads"][:3]:
@@ -32,7 +38,7 @@ def run(path=None, say=lambda *a: None, brief=None, phase="numbers", data=None):
                 + (f", frequency {ad['frequency']}" if ad.get("frequency") else ""))
         return a
     a = data
-    recs = [{**r, "steps": STEPS.get(r["kind"], "")} for r in a["recommendations"]]
+    recs = [{**r, "steps": r.get("steps") or STEPS.get(r["kind"], "")} for r in a["recommendations"]]
     used = False
     if llm.available():
         say("Asking Claude to rank the changes, using the Lead Insights brief")
@@ -45,7 +51,7 @@ def run(path=None, say=lambda *a: None, brief=None, phase="numbers", data=None):
                 "The goal is more registrations per rupee, so judge ads by cost per purple lead, not cost per message. "
                 "Only recommend; never claim to have changed anything. Use only the numbers given. "
                 "Meta rules: no health claims (no 'cure', 'treat', 'anxiety-free').",
-                f"Summary: {a['summary']}\nAds: {table}\nAudience by age and gender: {(a.get('audience') or [])[:12]}\nRule-based suggestions: {[{k: r[k] for k in ('kind', 'title', 'why')} for r in recs]}\n"
+                f"Summary: {a['summary']}\nAds: {table}\nAudience by age and gender: {(a.get('audience') or [])[:12]}\nOther breakdowns: { {k: v[:8] for k, v in (a.get('breakdowns') or {}).items()} }\nAd health: {a.get('health') or []}\nAd sets: {[{k: x.get(k) for k in ('name', 'daily_budget', 'optimization_goal', 'learning')} for x in a.get('adsets') or []]}\nBudget changes: {a.get('budget_changes') or []}\nRule-based suggestions: {[{k: r[k] for k in ('kind', 'title', 'why')} for r in recs]}\n"
                 f"Lead Insights brief: {brief}\n\nReturn {{\"recs\": [3 to 5 items, most valuable first: "
                 f"{{\"kind\": \"budget|creative|targeting|ops\", \"title\": \"short action\", \"why\": \"the numbers behind it\", "
                 f"\"steps\": \"exact clicks in Ads Manager, or what to do\"}}]}}", max_tokens=1500)

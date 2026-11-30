@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 from swarm import config, db
 from swarm.agents import triage
-from swarm import wa_desktop, meta_ads, ads_analysis, suggest, diagnose
+from swarm import wa_desktop, meta_ads, ads_analysis, suggest, diagnose, chat
 
 DBS = {"live": str(ROOT / "data" / "leads.db"), "replay": str(ROOT / "data" / "replay.db")}
 config.DB_PATH = DBS["live"]
@@ -337,6 +337,8 @@ class H(BaseHTTPRequestHandler):
                 return self.send(meta_ads.sync())
             except meta_ads.AdsError as e:
                 return self.send({"error": str(e)})
+        if u.path == "/api/chat":
+            return self.send(chat.ask((body.get("q") or "").strip()[:2000], body.get("history") or [], DBS["live"]))
         if u.path == "/api/diagnose":
             return self.send(diagnose.start(DBS["live"], demo=bool(body.get("demo"))))
         if u.path == "/api/fetch":

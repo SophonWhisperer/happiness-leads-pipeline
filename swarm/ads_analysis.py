@@ -7,7 +7,7 @@ Meta reported none). Split leads are fractional, so per-ad counts are estimates 
 import json, random, datetime as dt
 from collections import defaultdict
 from pathlib import Path
-from . import config, db, meta_ads
+from . import config, db, meta_ads, meta_insights
 
 DONATION = float(config.get("DONATION", "3000"))
 COURSE_START = config.get("COURSE_START", "2026-12-03")
@@ -158,8 +158,9 @@ def analyse(path=None, today=None):
     summary.update(source=source, daily_budget=budget,
                    cost_per_conv=round(sp / total["conversations"]) if total["conversations"] else None)
     audience = audience_rows(aud)
-    recs = recommend(out, summary, days, daily, leads, today, audience)
-    return {"ads": out, "summary": summary, "days": days, "recommendations": recs, "today": today, "audience": audience}
+    info = meta_insights.load(path)
+    recs = recommend(out, summary, days, daily, leads, today, audience, info)
+    return {"ads": out, "summary": summary, "days": days, "recommendations": recs, "today": today, "audience": audience, **info}
 
 AGE_GROUPS = [("18-24", ["18-24"]), ("25-34", ["25-34"]), ("35-44", ["35-44"]), ("45-54", ["45-54"]), ("55+", ["55-64", "65+"])]
 
@@ -183,7 +184,7 @@ def underspending(summary, daily, today):
     avg = sum(d["spend"] or 0 for d in daily if d["day"] in ds) / len(ds)
     return avg if avg < 0.75 * summary["daily_budget"] else None
 
-def recommend(ads, summary, days, daily, leads, today, audience=()):
+def recommend(ads, summary, days, daily, leads, today, audience=(), info=None):
     """Plain rules, each with the numbers behind it. Nothing here changes a campaign."""
     recs = []
     def add(kind, title, why, priority):
@@ -278,9 +279,11 @@ def recommend(ads, summary, days, daily, leads, today, audience=()):
             add("creative", f"Give “{a['name']}” its own budget",
                 f"It brings WhatsApp chats at ₹{a['cost_per_conv']} each vs ₹{cpc_avg} on average, but Meta gave it only "
                 f"{round(100 * rspend[a['ad_id']] / rtot)}% of the last 7 days' spend. Duplicate it into its own ad set (₹100-150/day) so it keeps running.", 1)
-    avg = underspending(summary, daily, today)
-    if avg:
-        if True:
+    if info and (info["budget_changes"] or info["adsets"] or info["breakdowns"] or info["health"]):
+        recs.extend(meta_insights.insight_recs(info, daily, summary, today))  # budget judged against the budget in force each day
+    else:
+        avg = underspending(summary, daily, today)
+        if avg:
             add("budget", f"Meta is spending ₹{round(avg)} of your ₹{round(summary['daily_budget'])} daily budget",
                 "Raising the budget won't buy more leads right now. Widen the audience (location radius, age) or add creatives so Meta has more to show.", 2)
     if cpc_avg:
@@ -290,7 +293,7 @@ def recommend(ads, summary, days, daily, leads, today, audience=()):
                     f"₹{r['spend']} spent for {r['conversations']} chat{'s' if r['conversations'] != 1 else ''}"
                     + (f" (₹{r['cost_per_conv']} each vs ₹{cpc_avg} average)." if r["conversations"] else "."), 3)
         good = [r for r in audience if r["conversations"] >= 8 and r["cost_per_conv"] and r["cost_per_conv"] <= 0.8 * cpc_avg]
-        for r in good:
+        for r in sorted(good, key=lambda r: r["cost_per_conv"])[:2]:
             add("audience", f"{r['gender'].title()} {r['age']} is your cheapest audience",
                 f"₹{r['cost_per_conv']} per chat over {r['conversations']} chats vs ₹{cpc_avg} average. If you make a new creative, aim it at them.", 3)
 
