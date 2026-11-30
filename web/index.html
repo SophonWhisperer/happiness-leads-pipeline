@@ -137,12 +137,77 @@ textarea{width:100%;min-height:90px;border:1px solid var(--line);border-radius:8
 .vb-registered{background:var(--green);color:var(--green-ink);border-color:transparent}
 .vb.ghost{color:var(--muted)}
 .btn:disabled{opacity:.6;cursor:wait}
+/* Swarm tab: the Diagnose run drawn as agents passing work to each other */
+.swarm{padding:0 20px 28px;display:grid;gap:16px}
+.swbar{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center}
+.btn.big{font:600 16px var(--display);padding:11px 26px;border-radius:10px;letter-spacing:.01em}
+.tog{display:inline-flex;gap:6px;align-items:center;font-size:13px;color:var(--muted);cursor:pointer}
+.tog input{accent-color:var(--accent)}
+.swgrid{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:16px;align-items:start}
+@media (max-width:980px){.swgrid{grid-template-columns:minmax(0,1fr)}}
+.map{position:relative;aspect-ratio:16/10;background:var(--surface);border:1px solid var(--line);border-radius:14px;overflow:hidden;
+  background-image:radial-gradient(var(--line) 1px,transparent 1px);background-size:22px 22px}
+.map svg.links{position:absolute;inset:0;width:100%;height:100%}
+.map svg.links path{fill:none;stroke:var(--line);stroke-width:2;vector-effect:non-scaling-stroke;transition:stroke .3s}
+.map svg.links path.hot{stroke:var(--accent);stroke-dasharray:6 5;animation:dash 0.8s linear infinite}
+@keyframes dash{to{stroke-dashoffset:-22}}
+.ag{position:absolute;transform:translate(-50%,-50%);width:min(27%,230px);background:var(--surface);border:1.5px solid var(--line);border-radius:12px;
+  padding:9px 11px;display:grid;gap:4px;cursor:pointer;text-align:left;font:inherit;color:inherit;transition:border-color .3s,box-shadow .3s;z-index:2}
+.ag .top{display:flex;align-items:center;gap:8px}
+.ag .ic{width:26px;height:26px;border-radius:8px;display:grid;place-items:center;color:#fff;font:600 12px var(--display);flex:none}
+.ag b{font:600 14px var(--display)}
+.ag .st{margin-left:auto;font-size:10.5px;font-weight:600;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
+.ag .ln{font-size:12px;color:var(--muted);min-height:2.9em;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.ag.working{border-color:var(--c);box-shadow:0 0 0 4px color-mix(in srgb,var(--c) 18%,transparent);animation:pulse 1.4s ease-in-out infinite}
+.ag.working .st{color:var(--c)}
+.ag.done{border-color:color-mix(in srgb,var(--c) 55%,var(--line))}.ag.done .st{color:var(--green-ink)}
+.ag.warning{border-color:#d9a400}.ag.warning .st{color:#b07f00}
+@keyframes pulse{50%{box-shadow:0 0 0 9px color-mix(in srgb,var(--c) 6%,transparent)}}
+.pkt{position:absolute;z-index:3;transform:translate(-50%,-50%);pointer-events:none;display:flex;align-items:center;gap:6px}
+.pkt i{width:11px;height:11px;border-radius:50%;background:var(--c);box-shadow:0 0 0 4px color-mix(in srgb,var(--c) 25%,transparent)}
+.pkt span{font-size:11px;font-weight:600;background:var(--c);color:#fff;border-radius:999px;padding:2px 8px;white-space:nowrap}
+.maptag{position:absolute;left:14px;bottom:10px;font-size:11px;color:var(--muted)}
+.ops{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:12px;color:var(--muted)}
+.opsag{border:1px solid var(--line);border-radius:999px;padding:4px 11px;background:var(--surface);color:var(--fg);font-size:12px}
+.opsag.next{border-style:dashed;color:var(--muted)}
+.opsag::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--muted);opacity:.5;margin-right:6px;vertical-align:1px}
+.opsag.next::before{background:var(--line)}
+.opsag.live{border-color:var(--accent);color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 18%,transparent);animation:pulse 1.4s ease-in-out infinite;--c:var(--accent)}
+.opsag.live::before{background:var(--accent);opacity:1}
+.swlog{display:grid;gap:5px;max-height:min(58vh,520px);overflow-y:auto;font-size:12px;align-content:start}
+.swlog div{display:grid;grid-template-columns:38px 1fr;gap:6px;animation:fadein .35s}
+.swlog time{color:var(--muted);font-variant-numeric:tabular-nums}
+.swlog b{color:var(--c)}
+@keyframes fadein{from{opacity:0;transform:translateY(4px)}}
+.plan{display:grid;gap:16px}
+.plan>h2{font:600 20px var(--display);margin:6px 0 0}
+.checks{display:flex;flex-wrap:wrap;gap:6px}
+.ck{font-size:12px;border-radius:999px;padding:3px 10px;background:var(--green);color:var(--green-ink)}
+.ck.no{background:var(--yellow);color:var(--yellow-ink)}
+.pgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:16px;align-items:start}
+.psec{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:14px 16px;display:grid;gap:10px}
+.psec h3{font:600 16px var(--display);margin:0;display:flex;gap:8px;align-items:center}
+.psec h3 .ic{width:22px;height:22px;border-radius:6px;display:grid;place-items:center;color:#fff;font:600 11px var(--display)}
+.arec{display:grid;gap:3px;border-left:3px solid var(--c,var(--accent));padding-left:10px}
+.arec p{margin:0;font-size:12.5px;color:var(--muted)}.arec .steps{font-size:12px}
+.flag{font-size:11.5px;color:#b07f00;font-weight:600}
+.cl{display:grid;gap:8px}
+.cli{display:grid;grid-template-columns:28px 1fr;gap:4px 10px;border-bottom:1px solid var(--line);padding-bottom:8px}
+.cli .num{font:600 15px var(--display);color:var(--muted);grid-row:span 3}
+.cli .say{font-size:13px;background:var(--bg);border-radius:8px;padding:6px 9px}
+.cli .say::before{content:"Say: ";font-weight:600;color:var(--accent)}
+.chip.new{background:var(--accent);color:#fff}.chip.dnp{background:var(--grey)}
+.pat{margin:0;padding-left:18px;display:grid;gap:6px;font-size:13px}
+.idlebig{border:1px dashed var(--line);border-radius:12px;padding:18px;color:var(--muted);font-size:13px}
+@media (max-width:700px){.map{aspect-ratio:auto;display:grid;gap:8px;padding:10px}.map svg.links,.pkt,.maptag{display:none}
+  .ag{position:static;transform:none;width:auto}}
 </style>
 </head>
 <body>
 <header>
   <div><h1>Lead Pipeline</h1><div class="sub">Art of Living · Happiness Program Dec 3-6</div></div>
   <div class="seg" role="tablist">
+    <button id="tab-swarm" onclick="setView('swarm')">Swarm</button>
     <button id="tab-today" class="on" onclick="setView('today')">Today</button>
     <button id="tab-sugg" onclick="setView('sugg')">Suggestions</button>
     <button id="tab-live" onclick="setDb('live')">All leads</button>
@@ -160,6 +225,20 @@ textarea{width:100%;min-height:90px;border:1px solid var(--line);border-radius:8
   <div class="seg small" id="typeSeg"></div>
   <div class="seg small"><button id="sort-old" class="on" onclick="setSort('old')">Oldest first</button><button id="sort-new" onclick="setSort('new')">Newest first</button></div>
 </div>
+<section id="swarmView" class="swarm" hidden>
+  <div class="swbar">
+    <button class="btn big" id="diagBtn" onclick="diagnose()">Diagnose</button>
+    <label class="tog"><input type="checkbox" id="demoMode"> Demo mode (replay a saved run)</label>
+    <label class="tog"><input type="checkbox" id="maskMode" checked onchange="renderPlan()"> Hide names and numbers</label>
+    <span class="out" id="diagOut"></span>
+  </div>
+  <div class="swgrid">
+    <div class="map" id="map"><svg class="links" id="links" viewBox="0 0 100 100" preserveAspectRatio="none"></svg><span class="maptag" id="maptag"></span></div>
+    <div class="panel"><h3>Swarm log</h3><div id="swlog" class="swlog"><div class="hint" style="display:block">Press Diagnose to start.</div></div></div>
+  </div>
+  <div class="ops"><span>Always-on agents:</span><span class="opsag" id="op-intake">Intake</span><span class="opsag" id="op-triage">Triage</span><span class="opsag" id="op-grader">Grader</span><span class="opsag" id="op-followup">Follow-up</span><span class="opsag next">Creative (next iteration)</span></div>
+  <div id="planOut" class="plan"></div>
+</section>
 <section id="todayView" class="today">
   <div class="tcol"><h2>To call <span id="nCall"></span></h2><p class="hint">New inquiries you haven't called yet.</p><div id="toCall" class="tlist"></div></div>
   <div class="tcol"><h2>Purple follow-ups <span id="nFollow"></span></h2><p class="hint">High priority: your purple leads, 2 days after the last call.</p><div id="toFollow" class="tlist"></div></div>
@@ -210,9 +289,10 @@ function vkey(l){return l.state==='registered'?'registered':(l.verdict||'')}
 function chip(k){return k&&COLOUR[k]?`<span class="chip ${k}">${COLOUR[k]}</span>`:''}
 function rupee(n){return n==null?'–':'₹'+n.toLocaleString('en-IN')}
 let VIEW='today';
-function setView(v){VIEW=v;['today','sugg','live','ads','replay'].forEach(x=>document.getElementById('tab-'+x).classList.toggle('on',x===v));
-  document.getElementById('todayView').hidden=v!=='today';document.getElementById('filters').hidden=v!=='today';document.getElementById('boardView').hidden=['today','ads','sugg'].includes(v);
-  document.getElementById('suggView').hidden=v!=='sugg';document.getElementById('metrics').hidden=v==='ads'||v==='sugg';if(v==='sugg'){DB='live';loadSugg()}
+function setView(v){VIEW=v;document.getElementById('swarmView').hidden=v!=='swarm';if(v==='swarm'){DB='live';swarmOpen()}
+  ['swarm','today','sugg','live','ads','replay'].forEach(x=>document.getElementById('tab-'+x).classList.toggle('on',x===v));
+  document.getElementById('todayView').hidden=v!=='today';document.getElementById('filters').hidden=v!=='today';document.getElementById('boardView').hidden=['today','ads','sugg','swarm'].includes(v);
+  document.getElementById('suggView').hidden=v!=='sugg';document.getElementById('metrics').hidden=v==='ads'||v==='sugg'||v==='swarm';if(v==='sugg'){DB='live';loadSugg()}
   document.getElementById('adsView').hidden=v!=='ads';if(v==='ads'){DB='live';loadAds()}
   document.getElementById('fetchBtn').hidden=v==='replay';document.getElementById('replayBtn').hidden=v!=='replay';
   if(v==='today'){DB='live';loadToday()} load()}
@@ -229,7 +309,7 @@ async function load(){
     ['Leads',m.leads],['Called',m.called],['Purple',m.purple],['Registered',m.registered],
     ['Ad spend',rupee(m.spend)],['Per lead',rupee(m.cost_per_lead)],['Per purple lead',rupee(m.cost_per_purple),1],['Per registration',rupee(m.cost_per_registration)]
   ].map(([k,v,key])=>`<div class="metric ${key?'key':''}"><b>${v}</b><span>${k}</span></div>`).join('');
-  if(VIEW==='today'||VIEW==='ads'||VIEW==='sugg')return;
+  if(VIEW==='today'||VIEW==='ads'||VIEW==='sugg'||VIEW==='swarm')return;
   let q=(document.getElementById('q').value||'').trim().toLowerCase(); const qd=q.replace(/\D/g,''); if(qd&&qd.length<3)q='';
   const hit=l=>!q||(qd.length>=3&&(l.phone||'').replace(/\D/g,'').includes(qd.replace(/^91(?=\d{10}$)/,'')))||(!qd&&(l.name||'').toLowerCase().includes(q));
   if(q)r.columns=r.columns.map(c=>({...c,leads:c.leads.filter(hit)}));
@@ -432,6 +512,101 @@ function chart(days){
 async function syncAds(){const o=document.getElementById('syncOut');o.textContent='Pulling from Meta…';
   const r=await fetch('/api/ads/sync',{method:'POST',body:'{}'}).then(r=>r.json());
   o.textContent=r.error?r.error:`Updated ${r.ads} ads, ${r.since} to ${r.until}.`;loadAds()}
+// ---- Swarm tab ----
+const SW={conductor:{x:50,y:15,c:'#6e4fc0',i:'C',reads:'Nothing itself: it starts the run, hands out work and waits for the checked plan.'},
+  insights:{x:17,y:48,c:'#23897c',i:'LI',reads:'Every lead\'s colour and call notes in your database.'},
+  ads:{x:50,y:48,c:'#d0711b',i:'AA',reads:'Meta results per ad per day (or the labelled sample ads), joined to your grades, plus the Lead Insights brief.'},
+  planner:{x:83,y:48,c:'#3a68d4',i:'CP',reads:'New inquiries, due follow-ups, DNP history from your notes, and the top worries from Lead Insights.'},
+  reviewer:{x:50,y:82,c:'#b0457a',i:'R',reads:'The finished plan: call list, talk lines and ad changes.'}};
+const LINKS=[['conductor','insights'],['conductor','ads'],['conductor','planner'],['insights','ads'],['insights','planner',[50,70]],['ads','reviewer'],['planner','reviewer'],['reviewer','conductor',null,1]];
+let SWT=null, SEEN=0, PLAN=null, SWSTATE=null;
+function lk(a,b){return LINKS.find(l=>(l[0]===a&&l[1]===b)||(l[0]===b&&l[1]===a))}
+function pathD(l){const A=SW[l[0]],B=SW[l[1]],m=l[2];return m?`M${A.x} ${A.y}Q${m[0]} ${m[1]} ${B.x} ${B.y}`:`M${A.x} ${A.y}L${B.x} ${B.y}`}
+function swarmOpen(){
+  const map=document.getElementById('map');
+  if(!map.dataset.built){map.dataset.built=1;
+    document.getElementById('links').innerHTML=LINKS.map((l,i)=>`<path id="lk${i}" d="${pathD(l)}"${l[3]?' style="display:none"':''}/>`).join('');
+    map.insertAdjacentHTML('beforeend',Object.entries(SW).map(([k,a])=>`<button class="ag idle" id="ag-${k}" style="left:${a.x}%;top:${a.y}%;--c:${a.c}" onclick="agentInfo('${k}')">
+      <div class="top"><span class="ic" style="background:${a.c}">${a.i}</span><b>${k==='conductor'?'Conductor':k==='insights'?'Lead Insights':k==='ads'?'Ads Analyst':k==='planner'?'Call Planner':'Reviewer'}</b><span class="st">idle</span></div>
+      <div class="ln"></div></button>`).join(''))}
+  pollSwarm();pollOps()}
+let OPT=null;
+async function pollOps(){clearTimeout(OPT);if(VIEW!=='swarm')return;
+  try{const r=await fetch('/api/ops').then(r=>r.json());
+    ['intake','triage','grader','followup'].forEach(k=>{const el=document.getElementById('op-'+k);if(!el)return;el.classList.toggle('live',!!r[k]);
+      el.title=r[k]?`Working: moved a lead to ${r[k].to} at ${r[k].at.slice(11,16)}`:'Idle'})}catch(e){}
+  OPT=setTimeout(pollOps,2000)}
+async function diagnose(){
+  const demo=document.getElementById('demoMode').checked, b=document.getElementById('diagBtn');
+  const r=await fetch('/api/diagnose',{method:'POST',body:JSON.stringify({demo})}).then(r=>r.json());
+  if(!r.started){document.getElementById('diagOut').textContent=r.why;return}
+  SEEN=0;PLAN=null;document.getElementById('planOut').innerHTML='';document.getElementById('swlog').innerHTML='';
+  b.disabled=true;b.textContent='Diagnosing…';clearTimeout(SWT);pollSwarm()}
+async function pollSwarm(){
+  if(VIEW!=='swarm')return;
+  const r=await fetch('/api/diagnose?since='+SEEN).then(r=>r.json());SWSTATE=r;
+  const b=document.getElementById('diagBtn'), o=document.getElementById('diagOut');
+  const brain={claude_code:'Claude Code on this Mac',api:'Claude API',none:'plain rules (Claude not found)'}[r.llm]||r.llm;
+  document.getElementById('maptag').textContent='Writing by: '+brain;
+  if(r.idle){o.textContent=r.has_last?'':'';return}
+  for(const[k,a]of Object.entries(r.agents)){const el=document.getElementById('ag-'+k);if(!el)continue;
+    el.className='ag '+a.status;el.querySelector('.st').textContent=a.status==='working'?'working':a.status;el.querySelector('.ln').textContent=a.line||''}
+  for(const h of r.handoffs){if(h.t<=SEEN)continue;SEEN=h.t;packet(h)}
+  const lg=document.getElementById('swlog');
+  lg.innerHTML=r.log.map(e=>`<div><time>${e.t.toFixed(1)}s</time><span><b style="--c:${SW[e.agent].c}">${esc(r.agents[e.agent].name)}</b> ${esc(e.text)}</span></div>`).join('');
+  lg.scrollTop=lg.scrollHeight;
+  const running=!r.done&&!r.error;
+  b.disabled=running;b.textContent=running?'Diagnosing…':'Diagnose again';
+  o.textContent=(r.mode==='demo'?'Demo replay · ':'')+(running?`${r.elapsed}s`:r.error?'Stopped: '+r.error:`Done in ${r.elapsed}s`);
+  if(r.plan&&!PLAN){PLAN=r.plan;renderPlan()}
+  if(running)SWT=setTimeout(pollSwarm,350)}
+function packet(h){
+  const l=lk(h.from,h.to); if(!l)return; const i=LINKS.indexOf(l), p=document.getElementById('lk'+i);
+  p.classList.add('hot');setTimeout(()=>p.classList.remove('hot'),1600);
+  const A=SW[h.from],B=SW[h.to],m=l[2],el=document.createElement('div');
+  el.className='pkt';el.style.setProperty('--c',A.c);el.innerHTML=`<i></i><span>${esc(h.label)}</span>`;
+  document.getElementById('map').appendChild(el);
+  const pts=m?[[A.x,A.y],[m[0]*.5+(A.x+B.x)*.25,m[1]*.5+(A.y+B.y)*.25],[B.x,B.y]]:[[A.x,A.y],[B.x,B.y]];
+  el.animate(pts.map(([x,y])=>({left:x+'%',top:y+'%'})),{duration:1300,easing:'ease-in-out',fill:'forwards'}).onfinish=()=>el.remove()}
+function mName(p){return document.getElementById('maskMode').checked?`Lead #${p.id}`:(p.name||'Lead #'+p.id)}
+function mPhone(p){const d=String(p.phone||'').replace(/\D/g,'').slice(-10);if(!d)return'';
+  return document.getElementById('maskMode').checked?`${d.slice(0,2)}xxx xx${d.slice(-3)}`:`<a class="phone" href="tel:+91${d}">${d.slice(0,5)} ${d.slice(5)}</a>`}
+const KCOL={new:'New',purple:'Purple',yellow:'Yellow',blue:'Blue',dnp:'DNP'};
+let SHOWALL=false;
+function renderPlan(){
+  const P=PLAN, el=document.getElementById('planOut'); if(!P){return}
+  const a=P.ads, c=P.calls, ins=P.insights.brief;
+  const calls=SHOWALL?c.calls:c.calls.slice(0,12);
+  el.innerHTML=`<h2>Today's plan</h2>
+  <div class="checks">${P.checks.map(x=>`<span class="ck ${x.ok?'':'no'}">${x.ok?'✓':'!'} ${esc(x.text)}</span>`).join('')}</div>
+  <div class="pgrid">
+   <section class="psec"><h3><span class="ic" style="background:${SW.ads.c}">AA</span>Ad changes</h3>
+    ${a.sample?'<div class="note">Based on sample ads until your Meta token is added.</div>':''}
+    ${a.recs.map(r=>`<div class="arec" style="--c:${SW.ads.c}"><span class="chip">${esc(KIND[r.kind]||r.kind)}</span><b>${esc(r.title)}</b><p>${esc(r.why)}</p>${r.steps?`<p class="steps">How: ${esc(r.steps)}</p>`:''}${r.flag?`<span class="flag">${esc(r.flag)}</span>`:''}</div>`).join('')||'<div class="empty">No changes today.</div>'}
+    <p class="hint">Suggestions only. Nothing changes in Ads Manager unless you do it.</p></section>
+   <section class="psec"><h3><span class="ic" style="background:${SW.planner.c}">CP</span>Who to call, in order <span class="cnt hint">${c.calls.length}</span></h3>
+    <div class="cl">${calls.map(p=>`<div class="cli"><span class="num">${p.n}</span>
+      <div class="lhead"><b>${esc(mName(p))}</b>${mPhone(p)}<span class="chip ${p.colour}">${KCOL[p.colour]||p.colour}</span></div>
+      <div class="meta">${esc(p.why)} · <b>${esc(p.when)}</b></div>
+      <div class="say">${esc(p.say||'')}</div>${p.flag?`<span class="flag">${esc(p.flag)}</span>`:''}</div>`).join('')||'<div class="empty">No one to call today.</div>'}</div>
+    ${c.calls.length>12?`<button class="btn ghost" onclick="SHOWALL=!SHOWALL;renderPlan()">${SHOWALL?'Show first 12':'Show all '+c.calls.length}</button>`:''}
+    ${c.drop.length?`<details><summary>${c.drop.length} to unqualify (no pickup after 3 tries)</summary><div class="cl">${c.drop.map(p=>`<div class="meta">${esc(mName(p))} · ${esc(p.why)}</div>`).join('')}</div></details>`:''}
+   </section>
+   <section class="psec"><h3><span class="ic" style="background:${SW.insights.c}">LI</span>What your leads are telling you</h3>
+    <ul class="pat">${(ins.patterns||[]).map(x=>`<li>${esc(x)}</li>`).join('')}</ul>
+    ${ins.worries&&ins.worries.length?`<div><span class="hint">Top worries on calls:</span> ${ins.worries.map(w=>`<span class="chip">${esc(w)}</span>`).join(' ')}</div>`:''}
+    ${(ins.for_ads||[]).length?`<div><span class="hint">For the ads:</span><ul class="pat">${ins.for_ads.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div>`:''}
+   </section>
+  </div>`}
+async function agentInfo(k){
+  const r=await fetch('/api/diagnose/agent/'+k).then(r=>r.json()), st=SWSTATE&&SWSTATE.agents?SWSTATE.agents[k]:null, d=document.getElementById('drawer');
+  const name=document.querySelector('#ag-'+k+' b').textContent;
+  const lines=(SWSTATE&&SWSTATE.log||[]).filter(e=>e.agent===k);
+  d.innerHTML=`<div class="row" style="justify-content:space-between"><h3>${esc(name)}</h3><button class="btn ghost" onclick="document.getElementById('drawer').hidden=true">Close</button></div>
+   <div><b>Reads</b><p class="hint" style="margin:2px 0 0">${esc(SW[k].reads)}</p></div>
+   <div><b>What it did this run</b>${lines.length?`<div class="tl">${lines.map(e=>`<div>${esc(e.text)}<small>${e.t.toFixed(1)}s</small></div>`).join('')}</div>`:'<p class="hint">Not run yet.</p>'}</div>
+   ${r.out?`<details><summary>What it handed over (raw)</summary><pre style="white-space:pre-wrap;font-size:11px">${esc(JSON.stringify(r.out,(kk,v)=>kk==='phone'||kk==='name'?undefined:v,1)).slice(0,6000)}</pre></details>`:''}`;
+  d.hidden=false}
 setView('today');loadGrader();timer=setInterval(load,1500);
 </script>
 </body>

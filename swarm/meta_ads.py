@@ -78,3 +78,4 @@ def sync(since="2026-11-15", until=None, path=None):
                       (ad_id, r["ad_name"], r.get("campaign_name"), r.get("adset_name"), a.get("effective_status"),
                        cr.get("thumbnail_url"), cr.get("body"), cr.get("title")))
     return {"ads": len(ads), "rows": len(rows), "since": since, "until": until}
+

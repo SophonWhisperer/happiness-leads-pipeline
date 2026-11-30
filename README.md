@@ -62,3 +62,18 @@ First time only: install WhatsApp Business from the Mac App Store and link it to
 - `scripts/replay.py`, `scripts/eval_grader.py`, `scripts/load_past.py`
 
 Real leads stay on your machine: `data/` holds only an anonymised sample in git.
+
+## Swarm tab: one Diagnose button
+
+Press **Diagnose** on the Swarm tab. The Conductor hands work to three agents that run side by side, then a Reviewer checks the result:
+
+| Agent | Reads | Gives you |
+| --- | --- | --- |
+| Lead Insights | Every lead's colour and call notes | Patterns behind purple leads, top worries, ideas for the ads |
+| Ads Analyst | Meta results per ad per day, joined to your grades | 3 to 5 ranked ad changes with the steps in Ads Manager (read-only) |
+| Call Planner | New inquiries, due follow-ups, DNP history | Today's call list in order, when to ring, and what to say to each person |
+| Reviewer | The finished plan | Removes duplicates, flags health claims, checks calling hours |
+
+- **Claude:** with no API key, the writing goes through Claude Code on your Mac (`claude -p`, your own plan, no extra cost). Without either, agents use plain rules.
+- **Meta numbers, no token:** save an Ads Manager export as `data/meta_ads.csv` (see the Ads section); the Ads Analyst reads it.
+- **Demo mode** replays your last run (or the bundled sample run) in about 25 seconds, with no internet. **Hide names and numbers** is on by default.
