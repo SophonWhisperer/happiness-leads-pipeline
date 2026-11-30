@@ -7,6 +7,5 @@ cd "$(dirname "$0")"
 pip install -q -r requirements.txt
 if [ -n "$1" ]; then python scripts/import_sheet.py "$1"; fi   # optional: path to the sheet's .xlsx export
 python scripts/load_past.py
-BRAIN=${BRAIN:-rules} python scripts/eval_grader.py > /dev/null || true
 (sleep 1.5 && open http://localhost:8000 2>/dev/null || true) &
 python app.py
