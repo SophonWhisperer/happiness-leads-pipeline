@@ -147,6 +147,26 @@ def fetch_whatsapp():
         added.append({"id": lid, "name": f["name"], "state": db.get(lid)["state"]})
     return {"added": added, "already_known": known, "named": named, "checked": len(found)}
 
+CARDS = {"at": 0}
+
+def refresh_ad_cards(every=600):
+    """Re-read the ad card on each WhatsApp chat (which ad the lead tapped) for leads that don't have one yet.
+    Adds no leads; runs at most every 10 minutes; quietly skipped where WhatsApp for Mac isn't there."""
+    import time
+    if time.time() - CARDS["at"] < every:
+        return
+    CARDS["at"] = time.time()
+    try:
+        since = dt.datetime.fromisoformat(config.get("FETCH_SINCE", "2026-11-15")).astimezone()
+        found = [f for f in wa_desktop.new_inquiries(since, config.get("WA_STORE")) if f.get("ad_ref")]
+    except Exception:
+        return
+    with db.conn() as c:
+        for f in found:
+            phone = f["phone"] or ("lid:" + f["lid"].split("@")[0] if f.get("lid") else None)
+            if phone:
+                c.execute("update leads set ad_ref=? where phone=? and (ad_ref is null or ad_ref='')", (f["ad_ref"], db.norm_phone(phone)))
+
 # "To call" = never called yet. Follow up = purple, yellow and blue leads that are due (purple shown first).
 TO_CALL = ("new", "screened", "needs_review", "ready_to_call")
 FOLLOW = ("follow_up", "purple")
@@ -346,6 +366,7 @@ class H(BaseHTTPRequestHandler):
             return self.send(lead_detail(which, int(m.group(1))))
         if u.path == "/api/ads":
             err = None
+            refresh_ad_cards()
             if config.get("META_TOKEN"):
                 err = meta_ads.ensure_fresh()   # always Meta's own numbers, re-pulled when over 10 minutes old
             else:
