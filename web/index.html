@@ -116,6 +116,17 @@ textarea{width:100%;min-height:90px;border:1px solid var(--line);border-radius:8
 .tiles{display:flex;flex-wrap:wrap;gap:8px 28px}
 .chartwrap svg{width:100%;height:auto;display:block}
 .bar{fill:var(--blue)} .line{fill:none;stroke:var(--purple-ink);stroke-width:2} .dot{fill:var(--purple-ink)}
+.k-purple{background:#5b3fb0;fill:#5b3fb0}.k-qual{background:#c3b5ee;fill:#c3b5ee}.k-unq{background:#d6d3de;fill:#d6d3de}
+.k-new{background:transparent;fill:transparent;box-shadow:inset 0 0 0 1.5px #b9b4c8;stroke:#b9b4c8;stroke-width:1.5;stroke-dasharray:3 2}
+.k-spend{fill:#c9c5d6}.gl{stroke:var(--line);stroke-width:1}.ax{fill:var(--muted);font-size:11px}.axl{fill:var(--fg);font-size:11px;font-weight:600}
+.hit{fill:transparent;cursor:default}.hit:hover{fill:rgba(110,79,192,.07)}
+.ctip{position:fixed;pointer-events:none;background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:12px;box-shadow:0 4px 14px rgba(0,0,0,.12);min-width:170px;z-index:3}
+.ctip b{display:block;margin-bottom:3px}.ctip div{display:flex;justify-content:space-between;gap:12px}
+.take{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:4px 0 12px}
+.take .t{background:var(--bg);border-radius:10px;padding:10px 12px}.take .t b{display:block;font:600 20px var(--display);font-variant-numeric:tabular-nums}
+.take .t span{color:var(--muted);font-size:12px}.take .t em{font-style:normal;font-size:12px;font-weight:600}.take .up{color:#b3261e}.take .dn{color:#2e7d32}
+.take p{grid-column:1/-1;margin:0;font-size:13.5px}
+@media (prefers-color-scheme: dark){.k-purple{background:#a58cf0;fill:#a58cf0}.k-qual{background:#55468c;fill:#55468c}.k-unq{background:#3a3648;fill:#3a3648}.k-spend{fill:#57526b}.k-new{box-shadow:inset 0 0 0 1.5px #6d6884;stroke:#6d6884}.take .up{color:#f28b82}.take .dn{color:#81c995}}
 .ax{fill:var(--muted);font-size:11px;font-family:var(--body)}
 .legend{display:flex;gap:16px;font-size:12px;color:var(--muted)} .sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
 .sw-spend{background:var(--blue)} .sw-purple{background:var(--purple-ink)}
@@ -284,17 +295,15 @@ details.more .lead{border:0;border-top:1px solid var(--line);border-radius:0;pad
     <div class="chatlog" id="chatlog"><div class="hint">Ask anything about your Meta ads, leads or what to do next. Answers use your live Meta numbers and your call notes.</div>
       <div class="row"><button class="vb ghost" onclick="askChat(this.textContent)">Why is my cost per purple lead going up?</button><button class="vb ghost" onclick="askChat(this.textContent)">Which ad should I put more money into?</button><button class="vb ghost" onclick="askChat(this.textContent)">What should I do today?</button></div></div>
     <form class="chatin" onsubmit="event.preventDefault();askChat()"><input id="chatq" placeholder="e.g. Should I raise the budget again this week?" autocomplete="off"><button class="btn">Ask</button></form></div>
-    <div class="panel"><h3>Daily spend and purple leads</h3><div id="adsChart" class="chartwrap"></div>
-      <div class="legend"><span><i class="sw sw-spend"></i>Spend (₹)</span><span><i class="sw sw-purple"></i>Purple leads</span></div></div>
+    <div class="panel"><h3>Leads and spend by day</h3><div id="adsTake" class="take"></div>
+      <div class="legend"><span><i class="sw k-purple"></i>Purple</span><span><i class="sw k-qual"></i>Other qualified (yellow, blue)</span><span><i class="sw k-unq"></i>Unqualified or no pickup</span><span><i class="sw k-new"></i>Not called yet</span></div>
+      <div id="adsChart" class="chartwrap"></div><div id="chartTip" class="ctip" hidden></div></div>
     <div class="panel"><h3>By creative</h3><div class="tablewrap"><table class="adt" id="adsTable"></table></div>
       <p class="hint" id="adsAttr"></p></div>
     <div class="panel" id="audPanel" hidden><h3>Who is messaging: cost per WhatsApp chat</h3><div class="tablewrap"><table class="adt" id="audTable"></table></div>
       <p class="hint">Meta's numbers by age and gender. Green is cheaper than your average, red is much dearer.</p></div>
     <div class="panel" id="bdPanel" hidden><div class="row" style="justify-content:space-between;align-items:center"><h3>Where the money goes</h3><div class="seg small" id="bdSeg"></div></div>
       <div class="tablewrap"><table class="adt" id="bdTable"></table></div><p class="hint" id="bdHint"></p></div>
-    <div class="panel" id="hpPanel" hidden><h3>Ad health</h3><div class="tablewrap"><table class="adt" id="hpTable"></table></div>
-      <p class="hint">Ranks compare each ad with other ads shown to the same people. Below average means Meta charges you more for each result. Watched columns are the share of video plays that reached that point.</p></div>
-    <div class="panel" id="asPanel" hidden><h3>Ad sets and budget</h3><div class="tablewrap"><table class="adt" id="asTable"></table></div><div id="bhist" class="hint"></div></div>
   </div>
   <aside class="panel recs"><div class="row" style="justify-content:space-between;align-items:center"><h3>Recommendations</h3>
     <span class="row"><button class="btn ghost" id="syncBtn" onclick="syncAds()">Refresh from Meta</button></span></div>
@@ -543,7 +552,7 @@ async function loadAds(){
   document.getElementById('adsTiles').innerHTML=[['Spend','₹'+fmt(m.spend)],['Leads',fmt(m.leads)],['Purple',fmt(m.purple)],['Registered',fmt(m.registered)],
     ['Per lead','₹'+fmt(m.cost_per_lead)],['Per purple lead','₹'+fmt(m.cost_per_purple),1],['Donations',`₹${fmt(m.revenue)}`],['ROI',m.roi==null?'–':m.roi+'%',1]]
     .map(([k,v,key])=>`<div class="metric ${key?'key':''}"><b>${v}</b><span>${k}</span></div>`).join('');
-  document.getElementById('adsChart').innerHTML=chart(r.days.filter(d=>d.day<=r.today));
+  const cd=r.days.filter(d=>d.day<=r.today);document.getElementById('adsChart').innerHTML=chart(cd);document.getElementById('adsTake').innerHTML=cd.length?takeaway(cd):'';
   const est=m.attribution!=='direct', noCtr=r.ads.every(a=>!a.ctr);
   document.getElementById('adsTable').innerHTML=`<thead><tr><th>Creative</th><th>Spend</th>${noCtr?'':'<th>CTR</th>'}<th>Freq.</th><th>Chats</th><th>Per chat</th><th>Leads${est?'*':''}</th><th>Purple${est?'*':''}</th><th>Unqual.${est?'*':''}</th><th>DNP${est?'*':''}</th><th>Per purple</th><th>Quality</th><th>ROI</th></tr></thead><tbody>${
     r.ads.map(a=>`<tr><td class="cr">${a.thumbnail?`<img src="${esc(a.thumbnail)}" alt="">`:''}<span>${esc(a.name)}<small>${esc(a.status||'')}</small></span></td>
@@ -561,7 +570,7 @@ async function loadAds(){
   const ages=[...new Set(au.map(x=>x.age))], cell=(a,g)=>{const x=au.find(y=>y.age===a&&y.gender===g);if(!x)return'<td>–</td>';
     const c=x.cost_per_conv,cls=c==null?'bad':c<=avg*0.85?'good':c>=avg*1.5?'bad':'';
     return `<td class="${cls}" title="₹${fmt(x.spend)} spent, ${x.conversations} chats">${c==null?'no chats':'₹'+c}<small>${x.conversations} chats · ₹${fmt(x.spend)}</small></td>`};
-  BD=r;renderBD();renderHealth();renderSets();
+  BD=r;renderBD();
   document.getElementById('audTable').innerHTML=`<thead><tr><th>Age</th><th>Women</th><th>Men</th></tr></thead><tbody>${ages.map(a=>`<tr><th>${a}</th>${cell(a,'female')}${cell(a,'male')}</tr>`).join('')}</tbody><tfoot><tr><th>Average</th><td colspan="2">₹${fmt(avg)} per chat</td></tr></tfoot>`;
 }
 let BD=null, BDDIM='placement';
@@ -580,32 +589,40 @@ function renderBD(){
     `<tfoot><tr><th>Average</th><td>₹${fmt(Math.round(tot))}</td><td></td><td>${chats}</td><td>${avg?'₹'+fmt(Math.round(avg)):'–'}</td><td></td></tr></tfoot>`;
   document.getElementById('bdHint').textContent=(rows.length>12?`Top 12 of ${rows.length} by spend. `:'')+'Chats are WhatsApp conversations Meta counted. Green is cheaper than your average, red is much dearer or spending with no chats.';
 }
-function renderHealth(){
-  const h=(BD.health||[]).filter(x=>x.ad_id);document.getElementById('hpPanel').hidden=!h.length;if(!h.length)return;
-  const rk=v=>{if(!v||v==='UNKNOWN')return'<span class="rk">n/a</span>';const t=v.toLowerCase().replace(/_/g,' ');return `<span class="rk ${t.startsWith('below')?'lo':t.startsWith('above')?'hi':''}">${esc(t.replace(' ranking',''))}</span>`};
-  const pc=(n,d)=>d?Math.round(100*n/d)+'%':'–';
-  document.getElementById('hpTable').innerHTML=`<thead><tr><th>Ad</th><th>Quality</th><th>Engagement</th><th>Conversion</th><th>CPM</th><th>CTR</th><th>Watched 25%</th><th>50%</th><th>75%</th><th>100%</th></tr></thead><tbody>${h.map(x=>
-    `<tr><td>${esc(x.name||x.ad_id)}</td><td>${rk(x.quality)}</td><td>${rk(x.engagement)}</td><td>${rk(x.conversion)}</td><td>₹${fmt(Math.round(x.cpm||0))}</td><td>${(x.ctr||0).toFixed(2)}%</td>${x.plays?`<td>${pc(x.p25,x.plays)}</td><td>${pc(x.p50,x.plays)}</td><td>${pc(x.p75,x.plays)}</td><td>${pc(x.p100,x.plays)}</td>`:'<td colspan="4">not a video</td>'}</tr>`).join('')}</tbody>`;
-}
-function renderSets(){
-  const a=BD.adsets||[],ch=BD.budget_changes||[];document.getElementById('asPanel').hidden=!a.length&&!ch.length;
-  const goal=g=>({CONVERSATIONS:'Conversations',LINK_CLICKS:'Link clicks',REACH:'Reach',IMPRESSIONS:'Impressions',LEAD_GENERATION:'Leads',THRUPLAY:'Video views'}[g]||String(g||'–').toLowerCase().replace(/_/g,' '));
-  const learn=l=>({LEARNING:'Learning',SUCCESS:'Done learning',FAIL:'Learning limited'}[l]||l||'–');
-  const tg=t=>{try{t=JSON.parse(t||'{}')}catch(e){return''}const g=t.geo_locations||{};return [t.age_min&&`Age ${t.age_min}-${t.age_max||'65+'}`,(g.cities||[]).map(c=>c.name).slice(0,3).join(', ')||(g.regions||[]).map(c=>c.name).slice(0,3).join(', ')||(g.countries||[]).join(', ')].filter(Boolean).join(' · ')};
-  document.getElementById('asTable').innerHTML=a.length?`<thead><tr><th>Ad set</th><th>Status</th><th>Daily budget</th><th>Goal</th><th>Learning</th><th>Who</th></tr></thead><tbody>${a.map(x=>
-    `<tr><td>${esc(x.name)}</td><td>${esc(String(x.status||'').toLowerCase())}</td><td>${x.daily_budget?'₹'+fmt(x.daily_budget):'–'}</td><td>${esc(goal(x.optimization_goal))}</td><td class="${x.learning==='FAIL'?'bad':''}">${esc(learn(x.learning))}</td><td>${esc(tg(x.targeting))}</td></tr>`).join('')}</tbody>`:'';
-  document.getElementById('bhist').innerHTML=ch.length?'Budget changes: '+ch.filter(c=>c.old!=null||ch.length===1).map(c=>`${dshort(c.day)}: ${c.old!=null?'₹'+fmt(c.old)+' → ':''}₹${fmt(c.new)}`).join(' · '):'';
-}
+function takeaway(days){
+  const done=days.filter(d=>d.leads-d.not_called>0||d.spend>0), last=done.slice(-7), prev=done.slice(-14,-7);
+  const sum=(a,k)=>a.reduce((t,d)=>t+(d[k]||0),0), per=(a,k)=>sum(a,k)?Math.round(sum(a,'spend')/sum(a,k)):null;
+  const t=(v,l,pv)=>{const ch=v&&pv?Math.round(100*(v-pv)/pv):null;return `<div class="t"><b>${v==null?'–':'₹'+fmt(v)}</b><span>${l}</span>${ch!=null&&Math.abs(ch)>=5?` <em class="${ch>0?'up':'dn'}">${ch>0?'▲':'▼'} ${Math.abs(ch)}% vs week before</em>`:''}</div>`};
+  const best=[...done].filter(d=>d.purple).sort((a,b)=>b.purple-a.purple||a.spend-b.spend)[0];
+  const waiting=sum(days.slice(-3),'not_called');
+  return t(per(last,'qualified'),'per qualified lead, last 7 days',per(prev,'qualified'))+t(per(last,'purple'),'per purple lead, last 7 days',per(prev,'purple'))+
+    `<div class="t"><b>${sum(last,'qualified')} / ${sum(last,'purple')}</b><span>qualified / purple leads from ₹${fmt(Math.round(sum(last,'spend')))}, last 7 days</span></div>`+
+    `<p>${best?`Best day: <b>${dshort(best.day)}</b>, ${best.purple} purple from ₹${fmt(best.spend)}. `:''}${waiting?`<b>${waiting}</b> leads from the last 3 days aren't called yet, so recent days look lighter until you call them.`:''}</p>`}
+let CHDAYS=[];
 function chart(days){
   if(!days.length)return '<div class="empty">No spend yet.</div>';
-  const W=720,H=200,P=28,bw=(W-P*2)/days.length, maxS=Math.max(...days.map(d=>d.spend),1), maxP=Math.max(...days.map(d=>d.purple),1);
-  const y=v=>H-P-(v/maxS)*(H-P*2), yp=v=>H-P-(v/maxP)*(H-P*2);
-  const bars=days.map((d,i)=>`<rect x="${P+i*bw+2}" y="${y(d.spend)}" width="${bw-4}" height="${H-P-y(d.spend)}" rx="2" class="bar"><title>${d.day}: ₹${d.spend}, ${d.leads} leads, ${d.purple} purple</title></rect>`).join('');
-  const pts=days.map((d,i)=>`${P+i*bw+bw/2},${yp(d.purple)}`).join(' ');
-  const dots=days.map((d,i)=>`<circle cx="${P+i*bw+bw/2}" cy="${yp(d.purple)}" r="3.5" class="dot"/>`).join('');
-  const lab=days.map((d,i)=>i%3===0?`<text x="${P+i*bw+bw/2}" y="${H-8}" class="ax" text-anchor="middle">${d.day.slice(5)}</text>`:'').join('');
-  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Daily spend and purple leads"><text x="${P}" y="14" class="ax">₹${maxS}</text><text x="${W-P}" y="14" class="ax" text-anchor="end">${maxP} purple</text>${bars}<polyline points="${pts}" class="line"/>${dots}${lab}</svg>`;
+  CHDAYS=days;
+  const W=720,L=34,R=8,H1=170,H2=44,G=26,T=8,n=days.length,bw=(W-L-R)/n,w=Math.max(4,Math.min(26,bw*0.62));
+  const maxL=Math.max(...days.map(d=>d.leads),1), step=maxL>12?5:maxL>6?2:1, topL=Math.ceil(maxL/step)*step;
+  const maxS=Math.max(...days.map(d=>d.spend),1);
+  const yL=v=>T+H1-(v/topL)*H1, y2=T+H1+G, yS=v=>y2+H2-(v/maxS)*H2;
+  let g='';
+  for(let v=0;v<=topL;v+=step){g+=`<line class="gl" x1="${L}" x2="${W-R}" y1="${yL(v)}" y2="${yL(v)}"/><text class="ax" x="${L-6}" y="${yL(v)+4}" text-anchor="end">${v}</text>`}
+  g+=`<text class="axl" x="${L}" y="${y2-8}">Spend</text><line class="gl" x1="${L}" x2="${W-R}" y1="${y2+H2}" y2="${y2+H2}"/><text class="ax" x="${L-6}" y="${y2+8}" text-anchor="end">₹${fmt(Math.round(maxS))}</text>`;
+  const seg=(x,y0,h,cls,top)=>h<=0?'':top?`<path class="${cls}" d="M${x},${y0}v${-(h-4)}q0,-4 4,-4h${w-8}q4,0 4,4v${h-4}z"/>`:`<rect class="${cls}" x="${x}" y="${y0-h}" width="${w}" height="${h}"/>`;
+  const bars=days.map((d,i)=>{
+    const x=L+i*bw+(bw-w)/2, k=H1/topL, parts=[['k-purple',d.purple],['k-qual',d.qualified-d.purple],['k-unq',d.unqualified+d.dnp],['k-new',d.not_called]].filter(p=>p[1]>0);
+    let y=yL(0),o='';parts.forEach((p,j)=>{const h=p[1]*k;o+=seg(x,y,Math.max(h-(j<parts.length-1?2:0),1),p[0],j===parts.length-1);y-=h});
+    const hs=Math.max((d.spend/maxS)*H2,d.spend?1:0);
+    return o+(hs?`<path class="k-spend" d="M${x},${y2+H2}v${-(Math.max(hs,4)-3)}q0,-3 3,-3h${w-6}q3,0 3,3v${Math.max(hs,4)-3}z"/>`:'')+
+      `<rect class="hit" data-i="${i}" x="${L+i*bw}" y="${T}" width="${bw}" height="${H1+G+H2}"/>`}).join('');
+  const lab=days.map((d,i)=>(i%Math.ceil(n/8)===0||i===n-1)?`<text class="ax" x="${L+i*bw+bw/2}" y="${y2+H2+16}" text-anchor="middle">${dshort(d.day)}</text>`:'').join('');
+  return `<svg viewBox="0 0 ${W} ${y2+H2+22}" role="img" aria-label="Leads per day by outcome, and spend per day" onmousemove="chartTip(event)" onmouseleave="document.getElementById('chartTip').hidden=true">${g}${bars}${lab}</svg>`;
 }
+function chartTip(e){const t=document.getElementById('chartTip'),i=e.target.dataset&&e.target.dataset.i;if(i==null){t.hidden=true;return}
+  const d=CHDAYS[+i],box=document.getElementById('adsChart').getBoundingClientRect();
+  t.innerHTML=`<b>${dshort(d.day)}</b><div><span>Spend</span><span>₹${fmt(d.spend)}</span></div><div><span>Leads</span><span>${d.leads}</span></div><div><span>Qualified</span><span>${d.qualified}</span></div><div><span>Purple</span><span>${d.purple}</span></div>${d.not_called?`<div><span>Not called yet</span><span>${d.not_called}</span></div>`:''}${d.purple?`<div><span>Per purple</span><span>₹${fmt(Math.round(d.spend/d.purple))}</span></div>`:''}`;
+  t.hidden=false;let x=e.clientX+14;if(x+200>innerWidth)x=e.clientX-204;t.style.left=x+'px';t.style.top=(e.clientY-10)+'px'}
 async function syncAds(){const o=document.getElementById('syncOut');o.textContent='Pulling from Meta…';
   const r=await fetch('/api/ads/sync',{method:'POST',body:'{}'}).then(r=>r.json());
   o.textContent=r.error?r.error:`Updated ${r.ads} ads, ${r.since} to ${r.until}.`;loadAds()}

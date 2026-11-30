@@ -215,7 +215,10 @@ def analyse(path=None, today=None):
                "total_leads": len(leads)}
     days = [{"day": d, "spend": round(v["spend"]), "leads": int(v["leads"]),
              "graded": int(v["leads"] - v["not_called"] - v["dnp"]),
-             "purple": int(v["purple"] + v["registered"])} for d, v in sorted(day_rows.items()) if d]
+             "purple": int(v["purple"] + v["registered"]),
+             "qualified": int(v["purple"] + v["registered"] + v["yellow"] + v["blue"]),  # still in play: purple, yellow, blue, registered
+             "unqualified": int(v["unqualified"]), "dnp": int(v["dnp"]), "not_called": int(v["not_called"])}
+            for d, v in sorted(day_rows.items()) if d]
     summary.update(source=source, daily_budget=budget,
                    cost_per_conv=round(sp / total["conversations"]) if total["conversations"] else None)
     audience = audience_rows(aud)
