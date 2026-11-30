@@ -7,7 +7,7 @@ Meta reported none). Split leads are fractional, so per-ad counts are estimates 
 import json, random, datetime as dt
 from collections import defaultdict
 from pathlib import Path
-from . import config, db, meta_ads, meta_csv
+from . import config, db, meta_ads
 
 DONATION = float(config.get("DONATION", "3000"))
 COURSE_START = config.get("COURSE_START", "2026-12-03")
@@ -74,7 +74,7 @@ def match_ads(path=None):
 def analyse(path=None, today=None):
     today = today or dt.date.today().isoformat()
     db.init(path)
-    meta_csv.init(path)
+    meta_ads.init(path)
     match_ads(path)
     with db.conn(path) as c:
         ads = {r["ad_id"]: dict(r) for r in c.execute("select * from ads")}
@@ -83,7 +83,7 @@ def analyse(path=None, today=None):
         aud = [dict(r) for r in c.execute("select age, gender, sum(spend) spend, sum(impressions) impressions, sum(conversations) conversations"
                                           " from ad_audience group by age, gender")]
         budget = sum(r[0] for r in c.execute("select daily_budget from ad_budget")) or None
-        source = "csv" if any(a.startswith("csv:") for a in ads) else ("sample" if any(a["sample"] for a in ads.values()) else ("api" if ads else None))
+        source = "sample" if any(a["sample"] for a in ads.values()) else ("api" if ads else None)
     sample = any(a["sample"] for a in ads.values())
     by_day = defaultdict(list)
     for d in daily:

@@ -1,15 +1,7 @@
 """Ads Analyst agent: diagnoses each ad by cost per purple lead (not just cost per message) and turns the
 numbers into a few ranked changes with the steps to make them in Ads Manager. Read-only: it never
 changes a campaign. Numbers come from swarm/ads_analysis.py; Claude (if connected) ranks and explains."""
-from pathlib import Path
-from .. import config, db, llm, ads_analysis, meta_ads, meta_csv
-
-def real_ads(path=None):
-    meta_csv.init(path)
-    with db.conn(path) as c:
-        return c.execute("select count(*) from ads where sample=0").fetchone()[0]
-
-CSV = Path(__file__).resolve().parent.parent.parent / "data" / "meta_ads.csv"
+from .. import config, llm, ads_analysis, meta_ads
 
 STEPS = {"budget": "Ads Manager → Campaigns → tick the campaign → Edit → Budget.",
          "creative": "Ads Manager → Ads → tick the ad → toggle it off, or Duplicate it and swap the image or text.",
@@ -19,22 +11,15 @@ STEPS = {"budget": "Ads Manager → Campaigns → tick the campaign → Edit →
 def run(path=None, say=lambda *a: None, brief=None, phase="numbers", data=None):
     if phase == "numbers":
         if config.get("META_TOKEN"):
-            say("Pulling the latest Meta results per ad per day")
-            try:
-                meta_ads.sync(path=path)
-            except Exception as e:
-                say(f"Meta sync failed, using the last numbers ({str(e)[:60]})")
-        elif real_ads(path):
-            say(f"Using your imported Ads Manager export ({real_ads(path)} ads)")
-        elif CSV.exists():
-            say("Importing your Ads Manager export (data/meta_ads.csv)")
-            try:
-                meta_csv.import_file(CSV, path)
-            except Exception as e:
-                say(f"Couldn't read the export ({str(e)[:80]})")
-        if not config.get("META_TOKEN") and not real_ads(path):
+            say("Pulling the latest results from your Meta ad account")
+            err = meta_ads.ensure_fresh(path, max_minutes=0)
+            if err:
+                say(f"Meta pull failed: {err[:90]}")
+            else:
+                say(f"Meta up to date: {meta_ads.last_sync(path)[0][11:16]}")
+        else:
             ads_analysis.ensure_sample(path)
-            say("No Meta data yet: using the labelled sample ads")
+            say("Meta isn't connected: using the labelled sample ads")
         a = ads_analysis.analyse(path)
         s = a["summary"]
         say(f"₹{s['spend']:,} spent, {s['leads']} leads, ₹{s['cost_per_purple'] or '–'} per purple lead")
