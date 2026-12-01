@@ -11,6 +11,26 @@ DATE = re.compile(r"\b(Oct|Nov|Dec|Jan)\s+(\d{1,2})\b")
 TIME = re.compile(r"\b(\d{1,2}):(\d{2})\s*([ap]m)\b", re.I)
 MONTH = {"Oct": 10, "Nov": 11, "Dec": 12, "Jan": 1}
 
+STAMP = re.compile(r"\b(Oct|Nov|Dec|Jan)\s+(\d{1,2})\s+\d{1,2}:\d{2}\s*[ap]m", re.I)
+
+def last_day(remarks, year, today=None):
+    """When she last followed up: the latest call stamp in her notes ("Nov 28 3:45pm"; every saved call gets one).
+    Plain dates are a fallback, and anything after today is a plan ("call on Jan 7"), not a call."""
+    today = today or db.now_dt().date()
+    def days(rx):
+        out = []
+        for m in rx.finditer(remarks or ""):
+            mon = m.group(1).title()
+            try:
+                d = dt.date(year + (1 if mon == "Jan" and today.month != 1 else 0), MONTH[mon], int(m.group(2)))
+            except ValueError:
+                continue
+            if d <= today:
+                out.append(d)
+        return out
+    found = days(STAMP) or days(DATE)
+    return max(found).isoformat() if found else None
+
 def tries(remarks, year):
     """Calls with no pickup since she last spoke to them, read from the notes (newest entry first).
     Each time stamp inside a no-pickup note is one call; a time with no date belongs to the last date seen."""
@@ -62,8 +82,8 @@ def dnp_suggestions(path=None, today=None):
                         + "." + when
                         + (f" {left} more before you unqualify." if left > 0 else " One more day of trying before you unqualify."))
             call_now.append(r)
-    # Earliest no-pickup first (the day she first tried them); undated notes fall back to the inquiry day.
-    first = lambda r: (r["first_day"] or (r["inquiry_at"] or "")[:10], r["inquiry_at"] or "")
+    # Oldest inquiry first: when they first messaged on WhatsApp.
+    first = lambda r: r["inquiry_at"] or ""
     call_now.sort(key=first)
     tomorrow.sort(key=first)
     unqualify.sort(key=lambda r: r["last_day"] or "")
