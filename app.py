@@ -76,7 +76,7 @@ def board(which):
     cols = [{"title": t, "leads": [l for l in leads if l["state"] in s]} for t, s in COLUMNS]
     for c in cols:
         if c["title"] == "Did not pick":
-            c["leads"].sort(key=lambda l: (l.get("dnp_day") or "", l["inquiry_at"] or ""))
+            c["leads"].sort(key=lambda l: l["inquiry_at"] or "")  # when they first messaged
     return {"which": which, "clock": clock, "columns": cols, "recent": recent,
             "replay_running": bool(REPLAY["proc"] and REPLAY["proc"].poll() is None),
             "metrics": {"leads": len(leads), "called": called, "purple": purple, "registered": reg,
@@ -186,6 +186,8 @@ def today():
         r["say"] = say_line(r, "new")
     for r in follow:
         r["say"] = say_line(r, r["verdict"])
+        asked = (r["inquiry_at"] or "")[:10]  # a follow-up can't be before they first messaged
+        r["last_contact"] = max(suggest.last_day(r["call_remarks"], dt.date.today().year) or "", asked) or None
     return {"to_call": to_call, "follow_up": follow, "now": db.now()[:16]}
 
 def say_line(r, kind):
