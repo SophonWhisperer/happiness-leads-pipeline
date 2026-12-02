@@ -111,6 +111,10 @@ def move(lead_id, to_state, agent, detail=None, path=None, **fields):
         log(c, lead_id, agent, cur, to_state, detail)
         return cur
 
+def dnp_retry_at():
+    """When a lead that didn't pick up comes back onto the calling list."""
+    return (now_dt() + dt.timedelta(hours=config.DNP_RETRY_HOURS)).isoformat(timespec="seconds")
+
 def due(states, path=None, at=None):
     at = at or now()
     q = ",".join("?" * len(states))
