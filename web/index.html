@@ -504,8 +504,9 @@ async function loadSugg(msg){
   </details>`).join('');
 }
 const sgRefresh=m=>VIEW==='today'?loadToday():loadSugg(m);
-async function sgDnp(id){await fetch(`/api/lead/${id}/call`,{method:'POST',body:JSON.stringify({remarks:'',verdict:'dnp'})});sgRefresh()}
-async function sgUnqualify(id){await fetch(`/api/lead/${id}/override`,{method:'POST',body:JSON.stringify({db:'live',verdict:'low'})});sgRefresh()}
+async function sgDnp(id){const r=await fetch(`/api/lead/${id}/call`,{method:'POST',body:JSON.stringify({remarks:'',verdict:'dnp'})}).then(r=>r.json());
+  doneCard(id,`No pickup saved · back on your DNP list ${backAt(r.back_at)}`)}
+async function sgUnqualify(id){await fetch(`/api/lead/${id}/override`,{method:'POST',body:JSON.stringify({db:'live',verdict:'low'})});doneCard(id,'Unqualified · moved to Closed')}
 async function unqualifyAll(ids){for(const id of ids)await fetch(`/api/lead/${id}/override`,{method:'POST',body:JSON.stringify({db:'live',verdict:'low'})});sgRefresh(`Unqualified ${ids.length} leads. They're in Closed on All leads if you need one back.`)}
 async function paste(){
   const t=document.getElementById('paste').value; if(!t.trim())return;
@@ -587,7 +588,18 @@ function renderDnp(){
       ${unq.leads.map(l=>dnpCard(l,unq)).join('')}</details>`:'')+
     (tom.leads.length?`<details class="more"><summary>No pickup, back later <span>${tom.leads.length}</span></summary>
       <p class="hint">Each one comes back to the DNP list 6 hours after the call that wasn't picked up.</p>${tom.leads.map(l=>dnpCard(l,tom).replace('<div class="row">',`<div class="meta">Back on your list <b>${backAt(l.back_at)}</b></div><div class="row">`)).join('')}</details>`:'')}
-function renderToday(){
+// Redrawing the Calls tab must never lose what you're typing in another card: keep notes, open panels, focus and batch.
+function keepTyping(draw){
+  const notes={},open=[],f=document.activeElement,fid=f&&f.id&&f.id.startsWith('rm-')?f.id:null,pos=fid?[f.selectionStart,f.selectionEnd]:null;
+  document.querySelectorAll('#todayView textarea[id^="rm-"]').forEach(t=>{if(t.value)notes[t.id]=t.value});
+  document.querySelectorAll('#todayView .pick[id^="pk-"]').forEach(x=>{if(!x.hidden)open.push(x.id)});
+  draw();
+  for(const [k,v] of Object.entries(notes)){const t=document.getElementById(k);if(t)t.value=v}
+  open.forEach(k=>{const x=document.getElementById(k);if(x)x.hidden=false});
+  Object.entries(BATCH).forEach(([id,b])=>b&&['Morning','Evening'].forEach(x=>{const e=document.getElementById(`b-${id}-${x}`);if(e)e.classList.toggle('on',b===x)}));
+  if(fid){const t=document.getElementById(fid);if(t){t.focus();try{t.setSelectionRange(...pos)}catch(e){}}}}
+function renderToday(){keepTyping(drawToday)}
+function drawToday(){
   if(!TODAY)return;
   const all=[...TODAY.to_call,...TODAY.follow_up];
   document.getElementById('typeSeg').innerHTML=TYPES.map(([k,label])=>{const n=all.filter(l=>k==='all'||(k==='other'?typeOf(l).length===0:typeOf(l).includes(k))).length;
