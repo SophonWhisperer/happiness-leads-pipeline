@@ -52,10 +52,12 @@ def tries(remarks, year):
 
 def dnp_suggestions(path=None, today=None):
     today = today or db.now_dt().date()
+    at = db.now()
     with db.conn(path) as c:
         rows = [dict(r) for r in c.execute(
-            "select id,name,phone,state,verdict,call_remarks,inquiry_at,attempts,ad_message from leads where state='dnp'")]
-    unqualify, call_now, tomorrow = [], [], []
+            "select id,name,phone,state,verdict,call_remarks,inquiry_at,attempts,ad_message,next_action_at"
+            " from leads where state='dnp'")]
+    unqualify, call_now, later = [], [], []
     for r in rows:
         calls = tries(r["call_remarks"], today.year)
         n = max(len(calls), r["attempts"] or 0)
@@ -65,12 +67,15 @@ def dnp_suggestions(path=None, today=None):
         r.update(tries=n, days=len(days), last_day=last.isoformat() if last else None,
                  first_day=days[0].isoformat() if days else None,
                  last_note=(r["call_remarks"] or "").split("-----")[0].strip())
+        back = r["next_action_at"]
         if n >= MAX_TRIES and len(days) >= MIN_DAYS:
             r["why"] = f"{n} calls on {len(days)} different days, never picked up"
             unqualify.append(r)
-        elif last == today:
-            r["why"] = f"Tried today ({n} call{'s' if n != 1 else ''} so far). Try again tomorrow."
-            tomorrow.append(r)
+        elif back and back > at:
+            # No pickup on the last try: off the list until the retry time (6 hours later by default).
+            r["back_at"] = back
+            r["why"] = f"No pickup ({n} call{'s' if n != 1 else ''} so far). Back on your list {when_back(back, today)}."
+            later.append(r)
         else:
             left = MAX_TRIES - n
             when = ("" if not hours else
@@ -85,13 +90,22 @@ def dnp_suggestions(path=None, today=None):
     # Oldest inquiry first: when they first messaged on WhatsApp.
     first = lambda r: r["inquiry_at"] or ""
     call_now.sort(key=first)
-    tomorrow.sort(key=first)
+    later.sort(key=lambda r: r["back_at"])
     unqualify.sort(key=lambda r: r["last_day"] or "")
     return [
         {"key": "call_again", "title": "Call these DNPs again today", "action": "call", "leads": call_now,
-         "rule": "Leads that haven't picked up, not tried yet today. Grouped by the day you first called them."},
+         "rule": "Leads that haven't picked up and are due for another try. Grouped by the day you first called them."},
         {"key": "unqualify", "title": "Unqualify: no pickup after 3 tries", "action": "unqualify", "leads": unqualify,
          "rule": f"{MAX_TRIES} or more calls across at least {MIN_DAYS} different days with no pickup."},
-        {"key": "tomorrow", "title": "Already tried today", "action": "call", "leads": tomorrow,
-         "rule": "Called today with no pickup. They'll move to the top list tomorrow."},
+        {"key": "later", "title": "Called, no pickup: back later", "action": "call", "leads": later,
+         "rule": f"No pickup on the last try. Each one comes back to the top list {db.config.DNP_RETRY_HOURS:g} hours after that call."},
     ]
+
+def when_back(iso, today):
+    t = dt.datetime.fromisoformat(iso)
+    clock = t.strftime("%I:%M%p").lstrip("0").replace(":00", "").lower()
+    if t.date() == today:
+        return f"at {clock}"
+    if t.date() == today + dt.timedelta(days=1):
+        return "tomorrow morning" if t.hour < 10 else f"tomorrow at {clock}"
+    return f"on {t.strftime('%b')} {t.day}"

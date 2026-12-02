@@ -58,7 +58,8 @@ aside{display:grid;gap:14px;align-content:start}
 .sg{display:grid;gap:8px}.sghead{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
 .sg h2{font:600 17px var(--display);margin:0}.sg .cnt{color:var(--muted);font-weight:500}
 .sglist{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px}
-.sg .why{font-size:13px}.sg.tomorrow .lead{opacity:.75}
+.sg .why{font-size:13px}.sg.later .lead{opacity:.75}
+.pick{display:grid;gap:8px;border-top:1px solid var(--line);padding-top:8px}
 .sgsum{display:flex;flex-wrap:wrap;gap:10px}
 .sgtile{display:grid;gap:2px;min-width:150px;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px 14px;color:inherit;text-decoration:none}
 .sgtile b{font:600 24px var(--display)}.sgtile span{font-size:12px;color:var(--muted)}.sgtile.zero{opacity:.55}
@@ -308,7 +309,7 @@ details.more .lead{border:0;border-top:1px solid var(--line);border-radius:0;pad
 <section id="todayView" class="today">
   <div class="tcol"><h2>New <span id="nCall"></span></h2><p class="hint">New inquiries you haven't called yet. Call within the hour if you can.</p><div id="toCall" class="tlist"></div></div>
   <div class="tcol"><h2>Follow up <span id="nFollow"></span></h2><p class="hint">Due today. Sorted by the last day you followed up.</p><div id="toFollow" class="tlist"></div></div>
-  <div class="tcol"><h2>DNPs <span id="nDnp"></span></h2><p class="hint">No pickup yet, not tried today. Sorted by when they first messaged.</p><div id="toDnp" class="tlist"></div><div id="dnpMore"></div></div>
+  <div class="tcol"><h2>DNPs <span id="nDnp"></span></h2><p class="hint">No pickup yet and due for another try. A no-pickup comes back here 6 hours later. Sorted by when they first messaged.</p><div id="toDnp" class="tlist"></div><div id="dnpMore"></div></div>
 </section>
 <section id="suggView" class="sugg" hidden><div id="suggBody" class="hint">Loading…</div></section>
 <section id="adsView" class="adsv" hidden>
@@ -427,12 +428,14 @@ async function dropOn(e,col){e.preventDefault();col.classList.remove('drop');con
 function colOf(l){const s=l.state;return s==='registered'?'Registered':['closed','spam','duplicate'].includes(s)?'Closed':s==='follow_up'?'Follow-up':s==='dnp'?'Did not pick':
   ['ready_to_call','calling'].includes(s)?'To call':['new','screened','needs_review'].includes(s)?'New':'Graded'}
 // Anything typed in the panel is saved before a colour or move button acts, so no note is lost.
-async function flushEdit(id){
+// grade=true only from "Save update": a note on a DNP card that isn't another no-pickup is graded and the
+// lead leaves DNP. A colour tap or a move does that job itself, so there the note is just saved.
+async function flushEdit(id,grade){
   if(drawer.hidden||drawer.dataset.id!=id||!document.getElementById('ed-note'))return true;
   const v=x=>document.getElementById(x).value;
-  const r=await fetch(`/api/lead/${id}/edit`,{method:'POST',body:JSON.stringify({db:DB,note:v('ed-note'),name:v('ed-name'),remarks:v('ed-remarks'),batch:ED_BATCH,next_on:v('ed-next')})}).then(r=>r.json());
+  const r=await fetch(`/api/lead/${id}/edit`,{method:'POST',body:JSON.stringify({db:DB,note:v('ed-note'),name:v('ed-name'),remarks:v('ed-remarks'),batch:ED_BATCH,next_on:v('ed-next'),grade:!!grade})}).then(r=>r.json());
   if(r.error){document.getElementById('ed-out').textContent=r.error;return false}
-  return true}
+  return r}
 async function moveTo(id,column){
   if(!await flushEdit(id))return;
   const fo=document.getElementById('ed-next');
@@ -465,8 +468,12 @@ let ED_BATCH=null;
 function edBatch(b){ED_BATCH=ED_BATCH===b?null:b;['Morning','Evening'].forEach(x=>document.getElementById('ed-b-'+x).classList.toggle('on',ED_BATCH===x))}
 async function saveEdit(id){
   const typed=document.getElementById('ed-note').value.trim();
-  if(!await flushEdit(id))return;
-  await load();if(VIEW==='sugg')loadSugg();openLead(id,typed?'Saved. Your note is at the top of the list.':'Saved.')}
+  const r=await flushEdit(id,true);if(!r)return;
+  await load();if(VIEW==='sugg')loadSugg();if(VIEW==='today')loadToday();
+  openLead(id,r.graded?`They picked up: graded ${COLOUR[r.graded]||r.graded} from your note and moved to ${STATE_COL[r.state]||r.state}. Tap another colour below if that's wrong.`:typed?'Saved. Your note is at the top of the list.':'Saved.')}
+const STATE_COL={follow_up:'Follow-up',closed:'Closed',spam:'Closed',registered:'Registered'};
+const backAt=t=>{if(!t)return'';const d=new Date(t),n=new Date(),tm=d.toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit'}).toLowerCase();
+  return d.toDateString()===n.toDateString()?`at ${tm}`:`${new Date(n.getTime()+864e5).toDateString()===d.toDateString()?'tomorrow':dshort(t.slice(0,10))} at ${tm}`}
 async function override(id,v){
   if(!await flushEdit(id))return;
   const r=await fetch(`/api/lead/${id}/override`,{method:'POST',body:JSON.stringify({db:DB,verdict:v})}).then(r=>r.json());
@@ -545,11 +552,30 @@ function dnpCard(l,g){
     ${l.last_note?`<div class="prev"><small class="hint">Last note</small> ${esc(l.last_note)}</div>`:''}
     ${g.key==='call_again'&&l.say?`<div class="say">${esc(l.say)}</div>`:''}
     <div class="row">${g.action==='unqualify'?`<button class="vb vb-low" onclick="sgUnqualify(${l.id})">Unqualify</button><button class="vb" onclick="sgDnp(${l.id})">One more try</button>`:
-      `<button class="vb vb-dnp" onclick="sgDnp(${l.id})">No pickup</button>`}<button class="vb ghost" onclick="openLead(${l.id})">Picked up</button></div></article>`}
+      `<button class="vb vb-dnp" onclick="sgDnp(${l.id})">No pickup</button>`}<button class="vb ghost" onclick="pickedUp(${l.id})">Picked up</button></div>
+    <div class="pick" id="pk-${l.id}" hidden>
+      <textarea id="rm-${l.id}" placeholder="Call remarks, e.g. Okay - will confirm by tomorrow"></textarea>
+      <div class="row"><span class="seg small"><button id="b-${l.id}-Morning" onclick="pickBatch(${l.id},'Morning')">Morning</button><button id="b-${l.id}-Evening" onclick="pickBatch(${l.id},'Evening')">Evening</button></span></div>
+      <div class="row">${[...VERDICTS.filter(v=>v[0]!=='dnp'),['registered','Registered']].map(([v,t])=>`<button class="vb vb-${v}" onclick="save(${l.id},'${v}')">${t}</button>`).join('')}
+        <button class="vb ghost" onclick="autoGrade(${l.id})" title="The Grader reads your remarks and picks the colour">Grade from my remarks</button></div>
+      <div class="out" id="st-${l.id}"></div></div></article>`}
+function pickedUp(id){const p=document.getElementById('pk-'+id);p.hidden=!p.hidden;if(!p.hidden)document.getElementById('rm-'+id).focus()}
+async function autoGrade(id){
+  const remarks=document.getElementById('rm-'+id).value.trim(),st=document.getElementById('st-'+id);
+  if(!remarks){st.textContent='Add a remark first, in your usual style.';return}
+  st.textContent='Grading…';
+  const r=await fetch(`/api/lead/${id}/edit`,{method:'POST',body:JSON.stringify({db:'live',note:remarks,batch:BATCH[id]||null,grade:true})}).then(r=>r.json());
+  if(r.error||!r.graded){st.textContent=r.error||'That reads like another no-pickup. Use No pickup instead.';return}
+  doneCard(id,`Saved: ${COLOUR[r.graded]||r.graded} · moved to ${STATE_COL[r.state]||r.state}`)}
+function doneCard(id,msg){
+  if(DNPG)DNPG.forEach(g=>g.leads=g.leads.filter(x=>x.id!==id));
+  const el=document.getElementById('lead-'+id)||document.getElementById('sg-'+id);
+  if(el){el.classList.add('done');el.innerHTML=`<div class="meta">${esc(msg)}</div>`}
+  load();setTimeout(()=>VIEW==='today'?loadToday():VIEW==='sugg'&&loadSugg(),1500)}
 function renderDnp(){
   if(!DNPG)return;
   const G=k=>DNPG.find(g=>g.key===k)||{leads:[],key:k,action:'call'};
-  const now=G('call_again'),unq=G('unqualify'),tom=G('tomorrow');
+  const now=G('call_again'),unq=G('unqualify'),tom=G('later');
   const ord=a=>SORT==='old'?a:[...a].reverse();
   document.getElementById('nDnp').textContent=now.leads.length;
   const showDnp=CF==='all'||CF==='dnp';
@@ -559,8 +585,8 @@ function renderDnp(){
     (unq.leads.length?`<details class="more"><summary>Unqualify: no pickup after 3 tries <span>${unq.leads.length}</span></summary>
       <p class="hint">${esc(unq.rule||'')}</p>${unq.leads.length>1?`<button class="vb vb-low" onclick="unqualifyAll([${unq.leads.map(l=>l.id)}])">Unqualify all ${unq.leads.length}</button>`:''}
       ${unq.leads.map(l=>dnpCard(l,unq)).join('')}</details>`:'')+
-    (tom.leads.length?`<details class="more"><summary>Already tried today <span>${tom.leads.length}</span></summary>
-      <p class="hint">They move back to the DNP list tomorrow.</p>${tom.leads.map(l=>dnpCard(l,tom)).join('')}</details>`:'')}
+    (tom.leads.length?`<details class="more"><summary>No pickup, back later <span>${tom.leads.length}</span></summary>
+      <p class="hint">Each one comes back to the DNP list 6 hours after the call that wasn't picked up.</p>${tom.leads.map(l=>dnpCard(l,tom).replace('<div class="row">',`<div class="meta">Back on your list <b>${backAt(l.back_at)}</b></div><div class="row">`)).join('')}</details>`:'')}
 function renderToday(){
   if(!TODAY)return;
   const all=[...TODAY.to_call,...TODAY.follow_up];
@@ -580,9 +606,7 @@ async function save(id,verdict){
   const r=await fetch(`/api/lead/${id}/call`,{method:'POST',body:JSON.stringify({remarks,verdict,batch:BATCH[id]})}).then(r=>r.json());
   if(r.error){document.getElementById('st-'+id).textContent=r.error;return}
   if(TODAY){TODAY.to_call=TODAY.to_call.filter(x=>x.id!==id);TODAY.follow_up=TODAY.follow_up.filter(x=>x.id!==id)}
-  const el=document.getElementById('lead-'+id);el.classList.add('done');
-  el.innerHTML=`<div class="meta">Saved: ${esc(COLOUR[verdict]||verdict.replace('_',' '))}${r.state==='follow_up'?' · follow-up scheduled':''}${r.state==='dnp'?' · back on the list tomorrow':''}</div>`;
-  load();
+  doneCard(id,`Saved: ${COLOUR[verdict]||verdict.replace('_',' ')}${r.state==='follow_up'?' · moved to Follow-up':''}${['closed','spam'].includes(r.state)?' · moved to Closed':''}${r.state==='dnp'?` · back on your DNP list ${backAt(r.back_at)}`:''}`);
 }
 async function fetchWA(){
   const b=document.getElementById('fetchBtn'),o=document.getElementById('fetchOut');b.disabled=true;o.textContent='Reading WhatsApp…';

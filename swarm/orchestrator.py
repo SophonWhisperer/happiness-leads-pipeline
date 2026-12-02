@@ -17,7 +17,7 @@ def on_call_result(lead_id, transcript, picked_up=True):
     lead = db.get(lead_id)
     if not picked_up or not (transcript or "").strip():
         db.move(lead_id, "dnp", "caller", {"attempt": lead["attempts"]},
-                next_action_at=later(days=config.FOLLOW_UP_DAYS["dnp"]))
+                next_action_at=db.dnp_retry_at())
         return "dnp"
     g = grader.grade(transcript)
     v = g.get("verdict", "low")

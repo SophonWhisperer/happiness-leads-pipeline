@@ -26,4 +26,6 @@ ALLOWED_NUMBERS = {n.strip() for n in get("ALLOWED_NUMBERS", "").split(",") if n
 CALL_WINDOW = tuple(int(x) for x in get("CALL_WINDOW", "10-20").split("-"))  # local hours [start, end)
 MAX_DNP_ATTEMPTS = int(get("MAX_DNP_ATTEMPTS", "3"))
 FOLLOW_UP_DAYS = {"purple": 2, "yellow": 3, "blue": 3, "dnp": 1}
+# No pickup: off today's list, back on it this many hours later (a retry past bedtime simply waits for the morning).
+DNP_RETRY_HOURS = float(get("DNP_RETRY_HOURS", "6"))
 TRIAGE_REVIEW_BELOW = float(get("TRIAGE_REVIEW_BELOW", "0.6"))

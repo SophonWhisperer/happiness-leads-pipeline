@@ -235,9 +235,9 @@ def record_call(lid, remarks, verdict, batch=None):
         db.move(lid, "follow_up", me)
     db.move(lid, "calling", me, {"by": "Aparna"}, attempts=db.get(lid)["attempts"] + 1)
     if verdict == "dnp":
-        nxt = (dt.datetime.now() + dt.timedelta(days=1)).replace(hour=10, minute=0).isoformat(timespec="seconds")
+        nxt = db.dnp_retry_at()  # off today's list, back on it 6 hours later
         db.move(lid, "dnp", me, {"remarks": note}, call_remarks=merged, next_action_at=nxt)
-        return {"state": "dnp"}
+        return {"state": "dnp", "back_at": nxt}
     db.move(lid, "graded", me, {"remarks": note}, call_remarks=merged, verdict=verdict,
             human_verdict=verdict, batch=batch or lead["batch"])
     db.move(lid, verdict, me)
@@ -301,10 +301,35 @@ def move_lead(which, lid, column, follow_on=None):
         db.log(c, lid, "you (moved)", l["state"], to, {"column": column, **({"next": nxt[:10]} if nxt and to == "follow_up" else {})})
     return {"state": to}
 
+def picked_up_note(lead, note):
+    """A note typed on a DNP card that isn't another no-pickup means she got through: grade it."""
+    return lead["state"] == "dnp" and (note or "").strip() and not suggest.NO_PICKUP.search(note)
+
+def grade_remarks(remarks):
+    """Her remarks -> colour, with the Grader agent (her own remark rules offline, Claude when connected)."""
+    from swarm.agents import grader
+    try:
+        v = grader.grade(remarks).get("verdict")
+    except Exception:
+        v = None
+    if v not in ("purple", "yellow", "blue", "low", "spam", "repeater"):
+        v = grader.rules_grade(remarks)["verdict"]
+    return v if v in ("purple", "yellow", "blue", "low", "spam", "repeater") else "low"
+
 def edit_lead(which, lid, body):
     """Update a card with the latest: a new dated note on top, or fixes to name, remarks, batch, follow-up date."""
     with db.conn(DBS[which]) as c:
         l = c.execute("select * from leads where id=?", (lid,)).fetchone()
+    if which == "live" and body.get("grade", True) and picked_up_note(l, body.get("note")):
+        # A DNP that picked up: grade the note and move it out of DNP, exactly like logging the call.
+        # Only a name fix rides along: the old remarks and retry date in the form are now out of date.
+        note = body["note"].strip()
+        v = grade_remarks(note)
+        r = record_call(lid, note, "not_lead" if v == "spam" else v, body.get("batch") or None)
+        if "name" in body:
+            edit_lead(which, lid, {"name": body["name"]})
+        return {"ok": True, "changed": ["call_remarks"], "graded": v, "state": r["state"]}
+    with db.conn(DBS[which]) as c:
         changes = {}
         if "name" in body and (body["name"] or "").strip() != (l["name"] or ""):
             changes["name"] = body["name"].strip()
