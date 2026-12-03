@@ -221,6 +221,13 @@ def analyse(path=None, today=None):
              "qualified": int(v["purple"] + v["registered"] + v["yellow"] + v["blue"]),  # still in play: purple, yellow, blue, registered
              "unqualified": int(v["unqualified"]), "dnp": int(v["dnp"]), "not_called": int(v["not_called"])}
             for d, v in sorted(day_rows.items()) if d]
+    # Check our total against Meta's own account total for the same days (what Ads Manager shows).
+    with db.conn(path) as c:
+        acct = c.execute("select sum(spend), min(day), max(day), count(*) from account_daily").fetchone()
+    ds = sorted({d["day"] for d in daily})
+    summary.update(spend_from=ds[0] if ds else None, spend_to=ds[-1] if ds else None,
+                   account_spend=round(acct[0], 2) if acct and acct[3] else None)
+    summary["spend_gap"] = round(summary["account_spend"] - sp, 2) if summary["account_spend"] is not None else None
     summary.update(source=source, daily_budget=budget,
                    cost_per_conv=round(sp / total["conversations"]) if total["conversations"] else None)
     audience = audience_rows(aud)

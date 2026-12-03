@@ -18,7 +18,12 @@ create table if not exists ad_audience(ad_id text, day text, age text, gender te
   impressions integer, reach integer, conversations integer, primary key(ad_id, day, age, gender));
 create table if not exists ad_budget(adset text primary key, daily_budget real, source text);
 create table if not exists meta_sync(id integer primary key check (id = 1), at text, error text);
+create table if not exists account_daily(day text primary key, spend real, impressions integer, clicks integer, conversations integer);
 """
+# Meta leaves deleted and archived ads out of insights unless asked, but their spend is still in the account total.
+ALL_STATUSES = ["ACTIVE", "PAUSED", "DELETED", "ARCHIVED", "PENDING_REVIEW", "DISAPPROVED", "PREAPPROVED",
+                "PENDING_BILLING_INFO", "CAMPAIGN_PAUSED", "ADSET_PAUSED", "IN_PROCESS", "WITH_ISSUES"]
+EVERY_AD = json.dumps([{"field": "ad.effective_status", "operator": "IN", "value": ALL_STATUSES}])
 # Her own copies of the creatives (data/creatives/, not in git) look better than Meta's small thumbnails.
 LOCAL_CREATIVES = {"tree ad": "tree.png", "statistics ad": "statistics.png", "pieces of mind ad": "pieces.png",
                    "genuine smile video ad": "video.jpg"}
@@ -116,11 +121,13 @@ def sync(since="2026-11-15", until=None, path=None):
         raise AdsError("Meta isn't connected yet. Add META_TOKEN and META_AD_ACCOUNT to settings.env.")
     until = until or dt.date.today().isoformat()
     init(path)
-    base = {"access_token": token, "level": "ad", "time_increment": 1, "limit": 500,
+    base = {"access_token": token, "level": "ad", "time_increment": 1, "limit": 500, "filtering": EVERY_AD,
             "time_range": json.dumps({"since": since, "until": until})}
     try:
         rows = _pages(f"{API}/act_{acct}/insights", {**base, "fields": "ad_id,ad_name,adset_name,campaign_name,spend,impressions,reach,clicks,frequency,actions"})
         aud = _pages(f"{API}/act_{acct}/insights", {**base, "breakdowns": "age,gender", "fields": "ad_id,spend,impressions,reach,actions"})
+        acct_rows = _pages(f"{API}/act_{acct}/insights", {**{k: v for k, v in base.items() if k != "filtering"},
+                                                          "level": "account", "fields": "spend,impressions,clicks,actions"})
         sets = _pages(f"{API}/act_{acct}/adsets", {"access_token": token, "limit": 200, "fields": "name,daily_budget,effective_status"})
     except AdsError as e:
         with db.conn(path) as c:
@@ -129,8 +136,11 @@ def sync(since="2026-11-15", until=None, path=None):
     ads = {}
     with db.conn(path) as c:
         # Meta is the only source: clear sample ads and anything from an old import before writing.
-        for t in ("ads", "ad_daily", "ad_audience", "ad_budget"):
+        for t in ("ads", "ad_daily", "ad_audience", "ad_budget", "account_daily"):
             c.execute(f"delete from {t}")
+        for r in acct_rows:  # Meta's own account total per day: the figure Ads Manager shows, used to check ours
+            c.execute("insert or replace into account_daily values(?,?,?,?,?)", (r["date_start"], float(r.get("spend", 0)),
+                      int(r.get("impressions", 0)), int(r.get("clicks", 0)), _conv(r)))
         for r in rows:
             c.execute("insert or replace into ad_daily values(?,?,?,?,?,?,?,?)",
                       (r["ad_id"], r["date_start"], float(r.get("spend", 0)), int(r.get("impressions", 0)),
