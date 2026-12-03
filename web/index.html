@@ -632,10 +632,13 @@ const fmt=n=>n==null?'–':Number(n).toLocaleString('en-IN');
 async function loadAds(){
   const r=await fetch('/api/ads').then(r=>r.json()), m=r.summary;
   const note=document.getElementById('adsNote');
-  note.hidden=!m.sample&&!r.sync_error;
-  note.innerHTML=r.sync_error?esc(r.sync_error):'Showing <b>sample creatives</b>: Meta isn\'t connected. Add META_TOKEN and META_AD_ACCOUNT to settings.env and restart the app.';
-  document.getElementById('syncOut').textContent=r.last_sync&&!m.sample?`Live from Meta · updated ${r.last_sync.slice(11,16)}`:'';
-  document.getElementById('adsTiles').innerHTML=[['Spend','₹'+fmt(m.spend)],['Leads',fmt(m.leads)],['Purple',fmt(m.purple)],['Registered',fmt(m.registered)],
+  const gap=m.spend_gap!=null&&Math.abs(m.spend_gap)>=1&&Math.abs(m.spend_gap)>0.005*(m.account_spend||1);
+  const msgs=[r.sync_error?esc(r.sync_error):'',gap?`Meta's account total for ${dshort(m.spend_from)} to ${dshort(m.spend_to)} is ₹${fmt(Math.round(m.account_spend))}, but the ads here add up to ₹${fmt(m.spend)}. Press Refresh from Meta; if it stays, some ad's spend is missing.`:''].filter(Boolean);
+  note.hidden=!m.sample&&!msgs.length;
+  note.innerHTML=msgs.length?msgs.join('<br>'):'Showing <b>sample creatives</b>: Meta isn\'t connected. Add META_TOKEN and META_AD_ACCOUNT to settings.env and restart the app.';
+  document.getElementById('syncOut').textContent=r.last_sync&&!m.sample?`From Meta · pulled ${dshort(r.last_sync.slice(0,10))} ${r.last_sync.slice(11,16)}`:'';
+  const range=m.spend_from?`, ${dshort(m.spend_from)} – ${dshort(m.spend_to)}`:'';
+  document.getElementById('adsTiles').innerHTML=[['Spend'+range,'₹'+fmt(m.spend)],['Leads',fmt(m.leads)],['Purple',fmt(m.purple)],['Registered',fmt(m.registered)],
     ['Per lead','₹'+fmt(m.cost_per_lead)],['Per purple lead','₹'+fmt(m.cost_per_purple),1],['Donations',`₹${fmt(m.revenue)}`],['ROI',m.roi==null?'–':m.roi+'%',1]]
     .map(([k,v,key])=>`<div class="metric ${key?'key':''}"><b>${v}</b><span>${k}</span></div>`).join('');
   const cd=r.days.filter(d=>d.day<=r.today);document.getElementById('adsChart').innerHTML=chart(cd);document.getElementById('adsTake').innerHTML=cd.length?takeaway(cd):'';

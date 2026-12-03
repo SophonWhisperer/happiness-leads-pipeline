@@ -77,3 +77,8 @@ Press **Diagnose** on the Swarm tab. The Conductor hands work to three agents th
 - **Claude:** with no API key, the writing goes through Claude Code on your Mac (`claude -p`, your own plan, no extra cost). Without either, agents use plain rules.
 - **Meta numbers:** pulled live from your ad account (META_TOKEN + META_AD_ACCOUNT in settings.env) on every Diagnose, and on the Ads tab when the last pull is over 10 minutes old.
 - **Demo mode** replays your last run (or the bundled sample run) in about 25 seconds, with no internet. **Hide names and numbers** is on by default.
+
+## Checking the ad numbers against Meta
+
+- `python3 -m unittest discover tests` checks, against a fake Meta, that every ad number the app shows (spend in total, per day and per ad, impressions, clicks, CTR, WhatsApp chats, cost per chat, frequency) equals what Meta returns, that deleted and archived ads are counted, and that stale numbers are re-pulled or flagged.
+- `python3 scripts/check_meta.py` does the same against your live Meta account right now (read-only) and prints PASS/FAIL per number.

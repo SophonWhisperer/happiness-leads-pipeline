@@ -55,9 +55,9 @@ def sync_extra(token, acct, since, until, path=None):
             errors[name] = str(e)[:200]
             return []
     got = {dim: pull(dim, f"{meta_ads.API}/act_{acct}/insights",
-                     {"level": "ad", "time_range": rng, "breakdowns": bd, "fields": "ad_id,spend,impressions,reach,clicks,actions"})
+                     {"level": "ad", "time_range": rng, "filtering": meta_ads.EVERY_AD, "breakdowns": bd, "fields": "ad_id,spend,impressions,reach,clicks,actions"})
            for dim, bd in DIMS.items()}
-    health = pull("health", f"{meta_ads.API}/act_{acct}/insights", {"level": "ad", "time_range": rng, "fields":
+    health = pull("health", f"{meta_ads.API}/act_{acct}/insights", {"level": "ad", "time_range": rng, "filtering": meta_ads.EVERY_AD, "fields":
                   "ad_id,quality_ranking,engagement_rate_ranking,conversion_rate_ranking,cpm,ctr,inline_link_clicks,video_play_actions,"
                   "video_p25_watched_actions,video_p50_watched_actions,video_p75_watched_actions,video_p100_watched_actions,video_thruplay_watched_actions"})
     sets = pull("adsets", f"{meta_ads.API}/act_{acct}/adsets",
