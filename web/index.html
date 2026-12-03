@@ -139,7 +139,7 @@ textarea{width:100%;min-height:90px;border:1px solid var(--line);border-radius:8
 .bar{fill:var(--blue)} .line{fill:none;stroke:var(--purple-ink);stroke-width:2} .dot{fill:var(--purple-ink)}
 .k-purple{background:#5b3fb0;fill:#5b3fb0}.k-qual{background:#c3b5ee;fill:#c3b5ee}.k-unq{background:#d6d3de;fill:#d6d3de}
 .k-new{background:transparent;fill:transparent;box-shadow:inset 0 0 0 1.5px #b9b4c8;stroke:#b9b4c8;stroke-width:1.5;stroke-dasharray:3 2}
-.k-spend{fill:#c9c5d6}.gl{stroke:var(--line);stroke-width:1}.ax{fill:var(--muted);font-size:11px}.axl{fill:var(--fg);font-size:11px;font-weight:600}
+.k-spend{fill:#c9c5d6;background:#c9c5d6}.gl{stroke:var(--line);stroke-width:1}.ax{fill:var(--muted);font-size:11px}.axl{fill:var(--fg);font-size:11px;font-weight:600}
 .hit{fill:transparent;cursor:default}.hit:hover{fill:rgba(110,79,192,.07)}
 .ctip{position:fixed;pointer-events:none;background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:12px;box-shadow:0 4px 14px rgba(0,0,0,.12);min-width:170px;z-index:3}
 .ctip b{display:block;margin-bottom:3px}.ctip div{display:flex;justify-content:space-between;gap:12px}
@@ -147,7 +147,7 @@ textarea{width:100%;min-height:90px;border:1px solid var(--line);border-radius:8
 .take .t{background:var(--bg);border-radius:10px;padding:10px 12px}.take .t b{display:block;font:600 20px var(--display);font-variant-numeric:tabular-nums}
 .take .t span{color:var(--muted);font-size:12px}.take .t em{font-style:normal;font-size:12px;font-weight:600}.take .up{color:#b3261e}.take .dn{color:#2e7d32}
 .take p{grid-column:1/-1;margin:0;font-size:13.5px}
-@media (prefers-color-scheme: dark){.k-purple{background:#a58cf0;fill:#a58cf0}.k-qual{background:#55468c;fill:#55468c}.k-unq{background:#3a3648;fill:#3a3648}.k-spend{fill:#57526b}.k-new{box-shadow:inset 0 0 0 1.5px #6d6884;stroke:#6d6884}.take .up{color:#f28b82}.take .dn{color:#81c995}}
+@media (prefers-color-scheme: dark){.k-purple{background:#a58cf0;fill:#a58cf0}.k-qual{background:#55468c;fill:#55468c}.k-unq{background:#3a3648;fill:#3a3648}.k-spend{fill:#57526b;background:#57526b}.k-new{box-shadow:inset 0 0 0 1.5px #6d6884;stroke:#6d6884}.take .up{color:#f28b82}.take .dn{color:#81c995}}
 .ax{fill:var(--muted);font-size:11px;font-family:var(--body)}
 .legend{display:flex;gap:16px;font-size:12px;color:var(--muted)} .sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
 .sw-spend{background:var(--blue)} .sw-purple{background:var(--purple-ink)}
@@ -328,7 +328,7 @@ details.more .lead{border:0;border-top:1px solid var(--line);border-radius:0;pad
       <div class="row"><button class="vb ghost" onclick="askChat(this.textContent)">Why is my cost per purple lead going up?</button><button class="vb ghost" onclick="askChat(this.textContent)">Which ad should I put more money into?</button><button class="vb ghost" onclick="askChat(this.textContent)">What should I do today?</button></div></div>
     <form class="chatin" onsubmit="event.preventDefault();askChat()"><input id="chatq" placeholder="e.g. Should I raise the budget again this week?" autocomplete="off"><button class="btn">Ask</button></form></div>
     <div class="panel"><h3>Leads and spend by day</h3><div id="adsTake" class="take"></div>
-      <div class="legend"><span><i class="sw k-purple"></i>Purple</span><span><i class="sw k-qual"></i>Other qualified (yellow, blue)</span><span><i class="sw k-unq"></i>Unqualified or no pickup</span><span><i class="sw k-new"></i>Not called yet</span></div>
+      <div class="legend"><span><i class="sw k-purple"></i>Purple</span><span><i class="sw k-qual"></i>Other qualified (yellow, blue)</span><span><i class="sw k-unq"></i>Unqualified or no pickup</span><span><i class="sw k-new"></i>Not called yet</span><span><i class="sw k-spend"></i>Spend (lower chart)</span></div>
       <div id="adsChart" class="chartwrap"></div><div id="chartTip" class="ctip" hidden></div></div>
     <div class="panel"><h3>By creative</h3><div class="tablewrap"><table class="adt" id="adsTable"></table></div>
       <p class="hint" id="adsAttr"></p></div>
@@ -738,13 +738,16 @@ let CHDAYS=[];
 function chart(days){
   if(!days.length)return '<div class="empty">No spend yet.</div>';
   CHDAYS=days;
-  const W=720,L=34,R=8,H1=170,H2=44,G=26,T=8,n=days.length,bw=(W-L-R)/n,w=Math.max(4,Math.min(26,bw*0.62));
+  const W=720,L=58,R=8,H1=170,H2=48,G=26,T=8,n=days.length,bw=(W-L-R)/n,w=Math.max(4,Math.min(26,bw*0.62));
   const maxL=Math.max(...days.map(d=>d.leads),1), step=maxL>12?5:maxL>6?2:1, topL=Math.ceil(maxL/step)*step;
   const maxS=Math.max(...days.map(d=>d.spend),1);
   const yL=v=>T+H1-(v/topL)*H1, y2=T+H1+G, yS=v=>y2+H2-(v/maxS)*H2;
   let g='';
   for(let v=0;v<=topL;v+=step){g+=`<line class="gl" x1="${L}" x2="${W-R}" y1="${yL(v)}" y2="${yL(v)}"/><text class="ax" x="${L-6}" y="${yL(v)+4}" text-anchor="end">${v}</text>`}
-  g+=`<text class="axl" x="${L}" y="${y2-8}">Spend</text><line class="gl" x1="${L}" x2="${W-R}" y1="${y2+H2}" y2="${y2+H2}"/><text class="ax" x="${L-6}" y="${y2+8}" text-anchor="end">₹${fmt(Math.round(maxS))}</text>`;
+  g+=`<text class="axl" transform="translate(12,${T+H1/2}) rotate(-90)" text-anchor="middle">Leads (number of people)</text>`;
+  g+=`<line class="gl" x1="${L}" x2="${W-R}" y1="${yS(maxS)}" y2="${yS(maxS)}"/><line class="gl" x1="${L}" x2="${W-R}" y1="${y2+H2}" y2="${y2+H2}"/>`+
+     `<text class="ax" x="${L-6}" y="${yS(maxS)+4}" text-anchor="end">₹${fmt(Math.round(maxS))}</text><text class="ax" x="${L-6}" y="${y2+H2+4}" text-anchor="end">₹0</text>`+
+     `<text class="axl" transform="translate(12,${y2+H2/2}) rotate(-90)" text-anchor="middle">Spend (₹)</text>`;
   const seg=(x,y0,h,cls,top)=>h<=0?'':top?`<path class="${cls}" d="M${x},${y0}v${-(h-4)}q0,-4 4,-4h${w-8}q4,0 4,4v${h-4}z"/>`:`<rect class="${cls}" x="${x}" y="${y0-h}" width="${w}" height="${h}"/>`;
   const bars=days.map((d,i)=>{
     const x=L+i*bw+(bw-w)/2, k=H1/topL, parts=[['k-purple',d.purple],['k-qual',d.qualified-d.purple],['k-unq',d.unqualified+d.dnp],['k-new',d.not_called]].filter(p=>p[1]>0);
@@ -753,11 +756,12 @@ function chart(days){
     return o+(hs?`<path class="k-spend" d="M${x},${y2+H2}v${-(Math.max(hs,4)-3)}q0,-3 3,-3h${w-6}q3,0 3,3v${Math.max(hs,4)-3}z"/>`:'')+
       `<rect class="hit" data-i="${i}" x="${L+i*bw}" y="${T}" width="${bw}" height="${H1+G+H2}"/>`}).join('');
   const lab=days.map((d,i)=>(i%Math.ceil(n/8)===0||i===n-1)?`<text class="ax" x="${L+i*bw+bw/2}" y="${y2+H2+16}" text-anchor="middle">${dshort(d.day)}</text>`:'').join('');
-  return `<svg viewBox="0 0 ${W} ${y2+H2+22}" role="img" aria-label="Leads per day by outcome, and spend per day" onmousemove="chartTip(event)" onmouseleave="document.getElementById('chartTip').hidden=true">${g}${bars}${lab}</svg>`;
+  const xt=`<text class="axl" x="${L+(W-L-R)/2}" y="${y2+H2+36}" text-anchor="middle">Day (the day the leads first messaged, and that day's ad spend)</text>`;
+  return `<svg viewBox="0 0 ${W} ${y2+H2+44}" role="img" aria-label="Leads per day by outcome, and spend per day" onmousemove="chartTip(event)" onmouseleave="document.getElementById('chartTip').hidden=true">${g}${bars}${lab}${xt}</svg>`;
 }
 function chartTip(e){const t=document.getElementById('chartTip'),i=e.target.dataset&&e.target.dataset.i;if(i==null){t.hidden=true;return}
   const d=CHDAYS[+i],box=document.getElementById('adsChart').getBoundingClientRect();
-  t.innerHTML=`<b>${dshort(d.day)}</b><div><span>Spend</span><span>₹${fmt(d.spend)}</span></div><div><span>Leads</span><span>${d.leads}</span></div><div><span>Qualified</span><span>${d.qualified}</span></div><div><span>Purple</span><span>${d.purple}</span></div>${d.not_called?`<div><span>Not called yet</span><span>${d.not_called}</span></div>`:''}${d.purple?`<div><span>Per purple</span><span>₹${fmt(Math.round(d.spend/d.purple))}</span></div>`:''}`;
+  t.innerHTML=`<b>${dshort(d.day)}</b><div><span>Total leads</span><span>${d.leads}</span></div><div><span>Total spend</span><span>₹${fmt(Math.round(d.spend))}</span></div><div><span>Total qualified</span><span>${d.qualified}</span></div><div><span>Total purple</span><span>${d.purple}</span></div><div><span>Spend per purple</span><span>${d.purple?'₹'+fmt(Math.round(d.spend/d.purple)):'– (no purple yet)'}</span></div>`;
   t.hidden=false;let x=e.clientX+14;if(x+200>innerWidth)x=e.clientX-204;t.style.left=x+'px';t.style.top=(e.clientY-10)+'px'}
 async function syncAds(){const o=document.getElementById('syncOut');o.textContent='Pulling from Meta…';
   const r=await fetch('/api/ads/sync',{method:'POST',body:'{}'}).then(r=>r.json());

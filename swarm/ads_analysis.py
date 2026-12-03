@@ -39,7 +39,7 @@ def ensure_sample(path=None):
                ("sample-2", "Sample: Video, breath & sleep", 0.35, 0.022, 1.3),
                ("sample-3", "Sample: Carousel, testimonials", 0.20, 0.015, 0.8)]
         for ad_id, name, share, ctr, conv_rate in ads:
-            c.execute("insert or replace into ads values(?,?,?,?,?,?,?,?,1)",
+            c.execute("insert or replace into ads(ad_id,name,campaign,adset,status,thumbnail,body,title,sample) values(?,?,?,?,?,?,?,?,1)",
                       (ad_id, name, "Sample campaign", "Sample ad set", "ACTIVE", None, None, None))
         today = dt.date.today().isoformat()
         for day, spend in budget.items():
@@ -228,6 +228,7 @@ def analyse(path=None, today=None):
     recs = recommend(out, summary, days, daily, leads, today, audience, info)
     from . import flywheel  # quick actions on each recommendation, and how approved drafts are doing
     flywheel.actions_for(recs, out)
+    recs = reconcile(recs, out, summary)
     launched = flywheel.tracking(out, path)
     if exact_mode and unmatched["leads"]:
         summary["unmatched"] = {"leads": int(unmatched["leads"]), "purple": int(unmatched["purple"] + unmatched["registered"]),
@@ -314,9 +315,13 @@ def recommend(ads, summary, days, daily, leads, today, audience=(), info=None):
     names = {a["ad_id"]: a["name"] for a in ads}
     tired = []
     for ad_id, rows in per_ad.items():
+        rows = [r for r in rows if (r["impressions"] or 0) > 0]  # days Meta didn't show it say nothing about fatigue
         if len(rows) < 6:
             continue
-        ctr = lambda rs: sum(r["clicks"] for r in rs) / max(1, sum(r["impressions"] for r in rs))
+        impr = lambda rs: sum(r["impressions"] for r in rs)
+        if impr(rows[:3]) < FATIGUE_MIN_IMPR or impr(rows[-3:]) < FATIGUE_MIN_IMPR:
+            continue  # too few views to tell: a starved ad's click rate swings to 0 on noise
+        ctr = lambda rs: sum(r["clicks"] for r in rs) / max(1, impr(rs))
         first, last = ctr(rows[:3]), ctr(rows[-3:])
         freq = rows[-1]["frequency"] or 0
         if (first and last < 0.7 * first) or freq > 2.5:
@@ -389,6 +394,76 @@ def recommend(ads, summary, days, daily, leads, today, audience=(), info=None):
         add("ops", "Call new leads within an hour",
             f"{round(100 * dnp / len(leads))}% of your leads never picked up. People answer most while the ad is fresh in their mind.", 3)
     return sorted(one_per_ad(recs, ads), key=lambda r: r["priority"])
+
+FATIGUE_MIN_IMPR = 1000  # views needed in each 3-day window before a click-rate drop counts as fatigue
+
+# Which way a suggestion pushes an ad: more money, less money, or fix the ad. One ad gets one direction.
+UP = r"brings purple leads cheapest|its own budget"
+DOWN = r"^Pause or replace|cheap chats but few purple"
+
+def _cpp(a):
+    """Cost per purple lead for one ad: exact (WhatsApp ad card) when enough leads were matched, else estimated."""
+    if a.get("exact_reached", 0) >= 8:
+        return a["spend"] / a["exact_purple"] if a["exact_purple"] else None
+    return a.get("cost_per_purple")
+
+def reconcile(recs, ads, summary):
+    """One consistent suggestion per ad. All suggestions naming an ad are collected; the ad's own cost per purple
+    lead against the overall average decides the direction (more budget, fix it, or pause it); suggestions pointing
+    the other way are dropped, the rest are merged into one card with every reason and action kept."""
+    avg = summary.get("cost_per_purple")
+    by_name = {a["name"]: a for a in ads if a.get("name")}
+    def direction(a):
+        c = _cpp(a)
+        if not avg or a["spend"] < 0.05 * (summary.get("spend") or 1):
+            return None                    # too little spend to judge: keep what the rules said
+        if c is not None and c <= avg:
+            return "up"
+        if c is None or c >= 1.3 * avg:
+            return "down"
+        return "fix"
+    def stance(r, name):
+        t = r["title"]
+        if t.startswith("Move budget"):
+            return "down" if t.index(f"“{name}”") < t.index("” to “") else "up"
+        if re.search(UP, t):
+            return "up"
+        if re.search(DOWN, t):
+            return "down"
+        return "fix"
+    cards, out = {}, []
+    for r in recs:
+        named = [n for n in by_name if f"“{n}”" in r["title"]]
+        if len(named) != 1 and not r["title"].startswith("Move budget"):
+            out.append(r); continue
+        d = {n: direction(by_name[n]) for n in named}
+        if any(d[n] and stance(r, n) not in (d[n], "fix") or (d[n] == "fix" and stance(r, n) == "up") for n in named):
+            continue                       # points the other way from what this ad's numbers say
+        if len(named) != 1:
+            out.append(r); continue
+        n = named[0]
+        if n not in cards:
+            cards[n] = {**r, "why": r["why"], "actions": list(r.get("actions") or []), "verdict": d[n]}
+            out.append(cards[n]); continue
+        m = cards[n]                       # same ad again: fold it into the first card
+        m["why"] += f" Also: {r['title'].replace(f'“{n}”', 'it').strip(' :')}. {r['why']}"
+        m["priority"] = min(m["priority"], r["priority"])
+        labels = {a["label"] for a in m["actions"]}
+        m["actions"] += [a for a in (r.get("actions") or []) if a["label"] not in labels]
+        if r.get("steps") and not m.get("steps"):
+            m["steps"] = r["steps"]
+    for n, m in cards.items():             # no "Pause" button on an ad we say to fund, and no "more budget" on one to pause
+        if m["verdict"] == "up":
+            m["actions"] = [a for a in m["actions"] if not a["label"].startswith("Pause")]
+        elif m["verdict"] == "down":
+            m["actions"] = [a for a in m["actions"] if not re.search(r"budget|own ad set|variations", a["label"], re.I)]
+    # The shared "say the donation" text fix shouldn't list an ad we're telling her to pause.
+    stop = {n for n, m in cards.items() if m["verdict"] == "down"} | \
+           {n for n, a in by_name.items() if direction(a) == "down" and n not in cards}
+    for r in out:
+        if "donation" in r["title"] and stop:
+            r["why"] = re.sub("|".join(rf"“{re.escape(n)}” \d+%(, )?" for n in stop), "", r["why"]).replace(", .", ".").replace(": .", ".")
+    return sorted(out, key=lambda r: r["priority"])
 
 PROBLEMS = [("lead", r"cheap chats but few purple|draws many unqualified"), ("quality", r"ranks below average"),
             ("tiring", r"is tiring"), ("dropoff", r"drop off in the first")]

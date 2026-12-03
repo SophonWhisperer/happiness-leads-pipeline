@@ -74,12 +74,27 @@ def _get(url, params=None):
         with net.urlopen(url, timeout=30) as r:
             return json.loads(r.read())
     except urllib.error.HTTPError as e:
-        err = json.loads(e.read() or b"{}").get("error", {})
-        if err.get("code") == 190:
-            raise AdsError("Your Meta token has expired. Generate a new one and update META_TOKEN in settings.env.")
-        if err.get("code") in (10, 200, 294):
-            raise AdsError("The Meta token doesn't have ads_read permission for this ad account.")
-        raise AdsError(f"Meta said: {err.get('message', e.reason)}")
+        try:
+            err = json.loads(e.read() or b"{}").get("error", {})
+        except ValueError:
+            err = {}
+        raise AdsError(explain(err, e.reason))
+
+def explain(err, reason=""):
+    """Meta's error in plain words, always with Meta's own message and code so the real cause is visible."""
+    code, sub, msg = err.get("code"), err.get("error_subcode"), err.get("message") or reason or "unknown error"
+    tag = f" (Meta: “{msg}”, code {code}" + (f"/{sub}" if sub else "") + ")"
+    if code == 190:
+        return "Your Meta token has expired or was revoked. Generate a new one and update META_TOKEN in settings.env." + tag
+    if sub == 5258005 or "api access blocked" in msg.lower():
+        return ("Meta has blocked API access for the app this token belongs to, so no ad numbers can be pulled. "
+                "Open the app on developers.facebook.com → App Dashboard / Alerts, clear the restriction or verification it asks for, "
+                "then make a new token with ads_read and put it in settings.env as META_TOKEN." + tag)
+    if code in (4, 17, 32, 613, 80000, 80004):
+        return "Meta is rate-limiting this ad account. It clears on its own within an hour; the app will try again." + tag
+    if code in (10, 200, 294):
+        return "The Meta token doesn't have ads_read permission for this ad account." + tag
+    return f"Meta said: {msg}" + tag
 
 def _pages(url, params):
     rows, page = [], _get(url, params)
@@ -158,6 +173,16 @@ def last_sync(path=None):
         r = c.execute("select at, error from meta_sync where id=1").fetchone()
     return (r["at"], r["error"]) if r else (None, None)
 
+_FAIL = {"at": None, "error": None}  # last failed pull, so a blocked token isn't retried on every page load
+RETRY_MINUTES = 10
+
+def _stale(msg, path=None):
+    at, _ = last_sync(path)
+    if not at:
+        return msg + " No Meta numbers have been pulled yet."
+    t = dt.datetime.fromisoformat(at)
+    return msg + f" Showing the last numbers pulled, from {t.strftime('%b')} {t.day} {t.strftime('%I:%M%p').lstrip('0').lower()}."
+
 def ensure_fresh(path=None, max_minutes=FRESH_MINUTES):
     """Pull from Meta if the last pull is older than max_minutes. Returns an error message, or None."""
     if not config.get("META_TOKEN"):
@@ -165,10 +190,15 @@ def ensure_fresh(path=None, max_minutes=FRESH_MINUTES):
     at, _ = last_sync(path)
     if at and max_minutes and dt.datetime.fromisoformat(at) > dt.datetime.now() - dt.timedelta(minutes=max_minutes):
         return None
+    if max_minutes and _FAIL["at"] and _FAIL["at"] > dt.datetime.now() - dt.timedelta(minutes=RETRY_MINUTES):
+        return _stale(_FAIL["error"], path)
     try:
         sync(path=path)
+        _FAIL.update(at=None, error=None)
         return None
     except AdsError as e:
-        return str(e)
+        msg = str(e)
     except Exception as e:  # no internet, Meta down: keep showing the last numbers
-        return f"Couldn't reach Meta ({e.__class__.__name__}). Showing the last numbers pulled."
+        msg = f"Couldn't reach Meta ({e.__class__.__name__})."
+    _FAIL.update(at=dt.datetime.now(), error=msg)
+    return _stale(msg, path)
