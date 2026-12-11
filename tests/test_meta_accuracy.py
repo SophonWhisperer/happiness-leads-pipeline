@@ -236,9 +236,13 @@ class SharedAdAccount(unittest.TestCase):
         self.a, self.b = (os.path.join(self.tmp.name, n) for n in ("a.db", "b.db"))
         for p in (self.a, self.b):
             db.init(p)
-        progs = [{"id": "a", "path": self.a, "ad_account": "123", "campaigns": ["10"]},
-                 {"id": "b", "path": self.b, "ad_account": "123", "campaigns": []}]
+        self.c = os.path.join(self.tmp.name, "c.db")
+        db.init(self.c)
+        progs = [{"id": "a", "path": self.a, "campaigns": ["10"], "starts_on": "2026-12-03"},
+                 {"id": "b", "path": self.b, "campaigns": [], "starts_on": "2026-12-17"},
+                 {"id": "c", "path": self.c, "campaigns": [], "starts_on": "2026-11-01"}]
         self.patches = [mock.patch.object(programs, "every", lambda: progs),
+                        mock.patch.object(programs, "ad_account", lambda path=None: "123"),
                         mock.patch.object(programs, "DATA", __import__("pathlib").Path(self.tmp.name))]
         for p in self.patches:
             p.start()
@@ -268,3 +272,10 @@ class SharedAdAccount(unittest.TestCase):
         want = round(meta_total(AD_ROWS, "spend", "2") + meta_total(DELETED_ROWS, "spend"), 2)
         self.assertAlmostEqual(ads, want)
         self.assertAlmostEqual(total, want)
+
+    def test_older_untick_program_gets_nothing(self):
+        with mock.patch.object(meta_ads, "_get", SharedAccountFake()):
+            with self.assertRaises(meta_ads.AdsError):
+                meta_ads.sync(since=D[0], path=self.c)
+        with db.conn(self.c) as c:
+            self.assertEqual(c.execute("select count(*) from ad_daily").fetchone()[0], 0)

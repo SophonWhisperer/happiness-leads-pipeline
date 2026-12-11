@@ -149,7 +149,7 @@ def _pages(url, params):
 def _conv(r):
     return sum(int(float(a["value"])) for a in r.get("actions", []) if a["action_type"] == CONV)
 
-NO_ACCOUNT = "This program has no Meta ad account yet. Add its ad account id under Programs (top left)."
+NO_ACCOUNT = "No Meta ad account yet. Add META_AD_ACCOUNT to settings.env and restart the app."
 
 def account_campaigns(token, acct):
     """Every campaign in the ad account (any status), newest first. Kept in data/ so the Programs panel
@@ -169,26 +169,27 @@ def account_campaigns(token, acct):
         raise
 
 def program_campaigns(path, acct, token):
-    """Which campaigns belong to this program: the ones ticked for it under Programs. A program with none
-    ticked gets every campaign that no other program on the same ad account has ticked, so one program alone
-    on an account needs no ticking. None means the whole account (no filter)."""
+    """Which campaigns belong to this program: the ones ticked for it under Programs. All programs share one
+    ad account; campaigns nobody ticked count for the newest program with none ticked (programs.rest_owner),
+    and for no other. None means the whole account (no filter)."""
     p = programs.for_path(path)
     if p is None:
         return None
     if p.get("campaigns"):
         return set(p["campaigns"])
-    taken = {c for o in programs.every() if o["id"] != p["id"] and programs.clean_account(o.get("ad_account")) == acct
-             for c in (o.get("campaigns") or [])}
-    sharing = [o for o in programs.every() if o["id"] != p["id"] and programs.clean_account(o.get("ad_account")) == acct]
-    if not sharing:
+    others = [o for o in programs.every() if o["id"] != p["id"]]
+    if not others:
         return None
+    if programs.rest_owner() != p["id"]:
+        return set()
+    taken = {c for o in others for c in (o.get("campaigns") or [])}
     return {c["id"] for c in account_campaigns(token, acct)} - taken
 
 def sync(since=None, until=None, path=None, acct=None):
     """Pull everything the Ads tab and the Ads Analyst use, straight from Meta: results per ad per day,
     the same split by age and gender, each ad's creative, and each ad set's daily budget."""
     token = config.get("META_TOKEN")
-    acct = (acct or programs.ad_account(path) or "").replace("act_", "").strip()  # each program has its own ad account
+    acct = (acct or programs.ad_account(path) or "").replace("act_", "").strip()  # one ad account (settings.env) for every program
     if not token:
         raise AdsError("Meta isn't connected yet. Add META_TOKEN to settings.env.")
     if not acct:

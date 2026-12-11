@@ -460,7 +460,6 @@ function progForm(p){const k=p.id||'new',v=x=>esc(p[x]??'');
   <label class="hint">Batches, one per line (name: time) <textarea id="pg-${k}-batches" rows="2" placeholder="Morning: 6:30-8:30am&#10;Evening: 6:30-8:30pm">${esc(bt)}</textarea></label>
   <label class="hint">Pitch: one or two lines callers and ads can use <textarea id="pg-${k}-pitch" rows="2" placeholder="What people get from it, in plain words. No health claims.">${v('pitch')}</textarea></label>
   <label class="hint">Count WhatsApp chats that start on or after <input type="date" id="pg-${k}-from" value="${v('leads_from')}"></label>
-  <label class="hint">Meta ad account id <input id="pg-${k}-acct" value="${v('ad_account')}" placeholder="the number after act= in Ads Manager's address bar"></label>
   ${p.id&&p.id===PROG?`<div class="hint">Meta campaigns for this program</div><div class="camps" id="pg-camps"><span class="hint">Loading campaigns…</span></div>`:p.id?'<div class="hint">To pick its Meta campaigns, switch to this program first.</div>':''}
   <div class="row"><button class="btn" onclick="saveProgram('${p.id||''}')">${p.id?'Save':'Add program'}</button>${p.id?`<span class="hint">${p.leads} leads</span>`:''}
   ${p.id?(p.id===CURRENT?'<span class="chip">Opens by default</span>':`<button class="btn ghost" onclick="saveProgram('${p.id}',true)">Open this one by default</button>`):''}</div></div>`}
@@ -468,7 +467,7 @@ async function loadCamps(){const el=document.getElementById('pg-camps');if(!el)r
   const r=await fetch('/api/meta/campaigns').then(r=>r.json()).catch(()=>({campaigns:[],why:'Could not reach the app.'}));
   if(!r.campaigns.length){el.innerHTML=`<span class="hint">${esc(r.why||'No campaigns in this ad account yet.')}</span>`;return}
   const shared=(r.programs_on_account||[]).length>1;
-  el.innerHTML=(shared?`<span class="hint">This ad account is shared by ${r.programs_on_account.map(esc).join(', ')}. Tick this program's campaigns. ${r.rest&&r.rest.length?`Unticked campaigns count for ${r.rest.map(esc).join(' and ')}${r.rest.length>1?': tick them so each counts once':''}.`:''}</span>`:'<span class="hint">Only this program uses the ad account, so every campaign counts for it. Tick some only if you want to leave others out.</span>')+
+  el.innerHTML=(shared?`<span class="hint">All programs run from one ad account. Tick this program's campaigns.${r.rest&&r.rest.length?` Campaigns nobody ticked count for ${esc(r.rest[0])} (the newest program with none ticked).`:''}</span>`:'<span class="hint">Only this program uses the ad account, so every campaign counts for it. Tick some only if you want to leave others out.</span>')+
     r.campaigns.map(c=>`<label><input type="checkbox" class="pg-camp" value="${esc(c.id)}" ${c.mine?'checked':''}><span>${esc(c.name)} <small>${esc((c.effective_status||'').toLowerCase())}${c.program&&!c.mine?' · counts for '+esc(c.program):''}</small></span></label>`).join('')}
 function openPrograms(msg){
   drawer.dataset.id='';
@@ -476,12 +475,12 @@ function openPrograms(msg){
   <p class="hint">Each program has its own leads, calls and numbers. Pick one at the top left. <b>Fetch new leads</b> puts new WhatsApp chats into the program you're looking at, unless their ad card shows they tapped another program's ad.</p>
   <div class="out" id="pg-out">${esc(msg||'')}</div>
   ${PROGS.map(progForm).join('')}
-  <details><summary class="hint" style="cursor:pointer">+ Add a program</summary>${progForm({id:'',name:'',course:'Happiness Program',format:'online',batches:[{name:'Morning',time:''},{name:'Evening',time:''}],leads_from:new Date().toISOString().slice(0,10),starts_on:'',ad_account:''})}</details>`;
+  <details><summary class="hint" style="cursor:pointer">+ Add a program</summary>${progForm({id:'',name:'',course:'Happiness Program',format:'online',batches:[{name:'Morning',time:''},{name:'Evening',time:''}],leads_from:new Date().toISOString().slice(0,10),starts_on:''})}</details>`;
   drawer.hidden=false;loadCamps()}
 async function saveProgram(id,makeCurrent){const k=id||'new',v=x=>document.getElementById(`pg-${k}-${x}`).value;
   const batches=v('batches').split('\n').map(l=>l.trim()).filter(Boolean).map(l=>{const i=l.indexOf(':');return i<0?{name:l,time:''}:{name:l.slice(0,i).trim(),time:l.slice(i+1).trim()}});
   const body={id:id||null,name:v('name'),course:v('course'),starts_on:v('start'),ends_on:v('end'),format:v('format'),donation:v('donation'),venue:v('venue'),
-    batches,pitch:v('pitch'),leads_from:v('from'),ad_account:v('acct'),make_current:!!makeCurrent||!id};
+    batches,pitch:v('pitch'),leads_from:v('from'),make_current:!!makeCurrent||!id};
   const cb=document.querySelectorAll('.pg-camp');if(id&&id===PROG&&cb.length)body.campaigns=[...cb].filter(c=>c.checked).map(c=>c.value);
   const r=await fetch('/api/programs',{method:'POST',body:JSON.stringify(body)}).then(r=>r.json());
   if(r.error){document.getElementById('pg-out').textContent=r.error;return}

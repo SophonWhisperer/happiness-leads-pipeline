@@ -15,13 +15,13 @@ The app has three views:
 
 ## Programs
 
-Leads are split by program (OMBW Dec 3-6, the Dec 17-20 Offline program, ...). Each person picks their name and program when they open the app; switch program at the top left. Calls, All leads, the numbers and Strategic insights then show only that program. Each program has its own database (`data/leads.db` is OMBW Dec 3-6, newer ones are `data/program-*.db`), its own Meta ad account and start date, all set under **Programs** (saved in `data/programs.json`, not in git). One `META_TOKEN` covers every ad account your Facebook login can see.
+Leads are split by program (OMBW Dec 3-6, the Dec 17-20 Offline program, ...). Each person picks their name and program when they open the app; switch program at the top left. Calls, All leads, the numbers and Strategic insights then show only that program. Each program has its own database (`data/leads.db` is OMBW Dec 3-6, newer ones are `data/program-*.db`), its own Meta campaigns and start date, all set under **Programs** (saved in `data/programs.json`, not in git). All programs run from the one ad account in `settings.env` (`META_AD_ACCOUNT`).
 
 - **Fetch new leads** puts new WhatsApp chats into the program on screen, counting only chats that start on or after that program's "count chats from" date. If the ad card shows they tapped another program's ad, they go there instead.
 - Someone who asked about an earlier program comes back as a new lead, with a line on their card saying what happened last time; their old card moves to Closed.
 - **Bring over warm leads** (Calls tab) copies High Intent, Mid Intent and Next course high intent leads from another program into New.
 - Each program has its own details under **Programs**: course, dates, online or in person (venue), donation, batches and times, a pitch line, and its Meta campaigns. The call lines, the Grader, ad suggestions, the chat, Diagnose and the batch buttons all use them; nothing is written for one batch.
-- Several programs can share one Meta ad account: tick each program's campaigns under Programs. A program with none ticked gets every campaign no other program on that account has ticked.
+- Tick each program's campaigns under Programs. Campaigns nobody ticked count for the newest program (latest start date) that has none ticked, and for no other, so nothing is counted twice.
 - Diagnose runs and creative drafts are kept per program.
 - Grades are shown as High Intent (purple), Mid Intent (yellow) and Next course high intent (blue); the data still stores the colour names.
 

@@ -525,18 +525,19 @@ def add_person(name):
 def campaign_list():
     """The Meta campaigns in this program's ad account, and which program each one counts for."""
     here = programs.active()
-    acct = programs.clean_account(here.get("ad_account"))
+    acct = programs.ad_account()
     if not acct or not config.get("META_TOKEN"):
-        return {"campaigns": [], "why": "Add the program's Meta ad account id first." if not acct else "Meta isn't connected (META_TOKEN)."}
+        return {"campaigns": [], "why": "Add META_AD_ACCOUNT to settings.env first." if not acct else "Meta isn't connected (META_TOKEN)."}
     try:
         camps = meta_ads.account_campaigns(config.get("META_TOKEN"), acct)
     except meta_ads.AdsError as e:
         return {"campaigns": [], "why": str(e)}
-    sharing = [p for p in programs.every() if programs.clean_account(p.get("ad_account")) == acct]
+    sharing = programs.every()
     ticked = {c: p["name"] for p in sharing for c in p.get("campaigns") or []}
-    rest = [p["name"] for p in sharing if not p.get("campaigns")]
+    owner = programs.get(programs.rest_owner() or "")
+    rest = [owner["name"]] if owner else []
     for c in camps:
-        c["program"] = ticked.get(c["id"]) or (rest[0] if len(rest) == 1 else None)
+        c["program"] = ticked.get(c["id"]) or (rest[0] if rest else None)
         c["mine"] = c["id"] in (here.get("campaigns") or [])
     return {"campaigns": camps, "rest": rest, "programs_on_account": [p["name"] for p in sharing]}
 
@@ -704,8 +705,8 @@ if __name__ == "__main__":
         import threading
         def _bg():
             for p in programs.every():
-                if not p.get("ad_account"):
-                    continue
+                if not programs.ad_account():
+                    break
                 try:
                     meta_ads.sync(path=p["path"])
                 except Exception as e:
