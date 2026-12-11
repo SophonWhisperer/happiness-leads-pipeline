@@ -180,6 +180,13 @@ details.more .lead{border:0;border-top:1px solid var(--line);border-radius:0;pad
 .chatp{margin:0}
 .lead{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:12px 14px;display:grid;gap:7px}
 .lead.done{opacity:.6;padding:8px 14px}
+.lead.taken{opacity:.55}.claim{display:flex;gap:8px;align-items:center;font-size:12px;color:var(--muted)}
+.claim button{font:inherit;font-size:12px;border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:2px 10px;cursor:pointer}
+.claim.mine b{color:var(--accent)}.chip.who{background:none;border:1px solid var(--line)}
+.me{font-size:12px;color:var(--muted)}.me button{font:inherit;font-size:12px;border:0;background:none;color:var(--accent);cursor:pointer;padding:0 4px}
+.namebox{position:fixed;inset:0;background:rgba(20,14,40,.45);display:grid;place-items:center;z-index:50}
+.namebox form{background:var(--surface);border-radius:12px;padding:22px;display:grid;gap:10px;width:min(340px,90vw)}
+.namebox input{font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:8px}
 .lhead{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:baseline}
 .phone{font-variant-numeric:tabular-nums;color:var(--accent);font-weight:600;text-decoration:none}
 .meta{font-size:12px;color:var(--muted)}
@@ -282,6 +289,7 @@ details.more .lead{border:0;border-top:1px solid var(--line);border-radius:0;pad
   </div>
   <div class="spacer"></div>
   <div class="clock" id="clock"></div>
+  <span class="me" id="meBox"></span>
   <span class="out" id="fetchOut"></span>
   <button class="btn" id="fetchBtn" onclick="fetchWA()">Fetch new leads</button>
   <button class="btn" id="replayBtn" onclick="startReplay()" hidden>Run replay</button>
@@ -290,6 +298,7 @@ details.more .lead{border:0;border-top:1px solid var(--line);border-radius:0;pad
 <div id="filters" class="filters">
   <div class="seg small" id="colSeg"></div>
   <div class="seg small" id="typeSeg"></div>
+  <div class="seg small" id="whoSeg"></div>
   <div class="seg small"><button id="sort-old" class="on" onclick="setSort('old')">Oldest first</button><button id="sort-new" onclick="setSort('new')">Newest first</button></div>
 </div>
 <section id="swarmView" class="swarm" hidden>
@@ -360,9 +369,39 @@ details.more .lead{border:0;border-top:1px solid var(--line);border-radius:0;pad
     <div class="panel"><h3>Agent activity</h3><div class="feed" id="feed"></div></div>
   </aside>
 </main>
+<div class="namebox" id="nameBox" hidden><form onsubmit="event.preventDefault();setMe(document.getElementById('nameIn').value)">
+  <b>What's your name?</b><span class="hint">It shows on the leads you call, so nobody calls the same person twice.</span>
+  <input id="nameIn" autocomplete="given-name" maxlength="40" required><button class="btn">Continue</button></form></div>
 <div class="drawer" id="drawer" hidden></div>
 <div class="drawer flyp" id="flyPanel" hidden></div>
 <script>
+// Several people can share the app (over Tailscale). Each one types their name once; every request carries it.
+let ME=(()=>{try{return localStorage.getItem('who')||''}catch(e){return''}})(), OWNER=true;
+const _fetch=window.fetch.bind(window);
+window.fetch=(u,o={})=>_fetch(u,{...o,headers:{...(o.headers||{}),'X-Who':encodeURIComponent(ME)}});
+function setMe(n){n=(n||'').trim().replace(/\s+/g,' ').slice(0,40);if(!n)return;ME=n;try{localStorage.setItem('who',n)}catch(e){}
+  document.getElementById('nameBox').hidden=true;showMe();if(VIEW==='today')loadToday()}
+function askName(){const b=document.getElementById('nameBox'),i=document.getElementById('nameIn');i.value=ME;b.hidden=false;i.focus()}
+function showMe(){document.getElementById('meBox').innerHTML=ME?`You're <b>${esc(ME)}</b><button onclick="askName()">change</button>`:''}
+async function whoAmI(){const r=await _fetch('/api/me').then(r=>r.json()).catch(()=>({owner:true}));OWNER=r.owner;
+  const sb=document.getElementById('syncBtn');if(sb)sb.hidden=!OWNER;
+  if(!ME){document.getElementById('nameIn').value=r.suggest||'';askName()}else showMe()}
+// Claiming: put your name on a lead before you call, so others see it's taken.
+let WHOF='all';
+function whoMatch(l){return WHOF==='all'||(WHOF==='mine'?l.claimed_by===ME:!l.claimed_by)}
+function setWho(k){WHOF=k;renderToday()}
+function claimBar(l){const c=l.claimed_by;
+  if(!c)return `<div class="claim"><button onclick="claimLead(${l.id})">I'm calling this</button></div>`;
+  if(c===ME)return `<div class="claim mine"><b>You're on it</b><button onclick="claimLead(${l.id},{release:true})">Release</button></div>`;
+  return `<div class="claim"><b>${esc(c)} is on it</b><button onclick="claimLead(${l.id},{force:true})">Take over</button></div>`}
+async function claimLead(id,o={}){
+  if(o.force&&!confirmTake(id))return;
+  const r=await fetch(`/api/lead/${id}/claim`,{method:'POST',body:JSON.stringify({db:'live',...o})}).then(r=>r.json());
+  if(r.error){const st=document.getElementById('st-'+id);if(st)st.textContent=r.error}
+  const set=l=>{if(l.id===id)l.claimed_by=r.claimed_by};
+  if(TODAY){TODAY.to_call.forEach(set);TODAY.follow_up.forEach(set)}(DNPG||[]).forEach(g=>g.leads.forEach(set));renderToday()}
+function confirmTake(id){const b=document.querySelector(`#lead-${id} .claim, #sg-${id} .claim`);
+  if(b&&!b.dataset.sure){b.dataset.sure=1;b.querySelector('button').textContent='Tap again to take over';return false}return true}
 let DB='live', timer=null;
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const COLOUR={purple:'Purple',yellow:'Yellow',blue:'Blue',registered:'Registered',low:'Unqualified',spam:'Spam',repeater:'Repeater',dnp:'DNP'};
@@ -413,7 +452,7 @@ async function load(){
   const html=r.columns.map(c=>`<section class="col" data-col="${esc(c.title)}" ondragover="dragOver(event)" ondragleave="this.classList.remove('drop')" ondrop="dropOn(event,this)"><h2>${c.title}${c.title==='Did not pick'?`<button class="sortbtn" onclick="flipDnp()" title="Sort by when they first messaged">${DNP_SORT==='old'?'Oldest first ↑':'Newest first ↓'}</button>`:''}<span>${c.leads.length}</span></h2>${
     c.leads.length?c.leads.slice(0,60).map(l=>`<button class="card v-${vkey(l)}" draggable="true" ondragstart="DRAG=${l.id};event.dataTransfer.setData('text/plain','${l.id}')" ondragend="DRAG=null" onclick="openLead(${l.id})">
       <span class="n">${esc(l.name||'+91 '+l.phone)}</span>${l.dnp_day?`<span class="dday">${l.inquiry_at?`Messaged ${dshort(l.inquiry_at.slice(0,10))} · `:''}First missed ${dshort(l.dnp_day)}${l.dnp_last&&l.dnp_last!==l.dnp_day?` · last tried ${dshort(l.dnp_last)}`:''}</span>`:''}
-      <span>${chip(vkey(l))} ${l.batch?`<span class="chip">${esc(l.batch)}</span>`:''}</span>
+      <span>${chip(vkey(l))} ${l.batch?`<span class="chip">${esc(l.batch)}</span>`:''} ${l.claimed_by?`<span class="chip who">${esc(l.claimed_by)}</span>`:''}</span>
       <span class="r">${esc(l.call_remarks||l.ad_message||'')}</span></button>`).join('')+(c.leads.length>60?`<div class="empty">+${c.leads.length-60} more</div>`:''):'<div class="empty">None</div>'}</section>`).join('');
   // Only redraw when something changed, and keep each column's scroll position when it does.
   const bd=document.getElementById('board');
@@ -520,7 +559,7 @@ function ago(t){if(!t)return'';const d=new Date(t),h=Math.round((Date.now()-d)/3
 function row(l,follow){
   const prev=l.call_remarks?`<div class="prev"><small class="hint">Earlier</small> ${esc(l.call_remarks)}</div>`:'';
   const vs=follow?[...VERDICTS,['registered','Registered']]:VERDICTS;
-  return `<article class="lead" id="lead-${l.id}">
+  return `<article class="lead${l.claimed_by&&l.claimed_by!==ME?' taken':''}" id="lead-${l.id}">${claimBar(l)}
     <div class="lhead"><div><b>${esc(l.name||'Unnamed')}</b> ${l.state==='dnp'?'':chip(vkey(l))} ${l.state==='dnp'?`<span class="chip">DNP ×${l.attempts}</span>`:''}</div>
       ${l.phone.startsWith('lid:')?'<span class="meta">Number hidden by WhatsApp: open the chat</span>':`<a class="phone" href="tel:+91${esc(l.phone)}">+91 ${esc(l.phone.replace(/(\d{5})(\d{5})/,'$1 $2'))}</a>`}</div>
     <div class="meta">Asked ${esc((l.inquiry_at||'').replace('T',' '))} · ${ago(l.inquiry_at)}${follow&&l.last_contact?` · last followed up <b>${dshort(l.last_contact)}</b>`:''}</div>
@@ -548,7 +587,7 @@ async function loadToday(){const [t,g]=await Promise.all([fetch('/api/today').th
   TODAY=t;DNPG=g.groups;renderToday()}
 function dnpCard(l,g){
   const ph=l.phone.startsWith('lid:')?'<span class="meta">Number hidden by WhatsApp</span>':`<a class="phone" href="tel:+91${esc(l.phone)}">+91 ${esc(l.phone.replace(/(\d{5})(\d{5})/,'$1 $2'))}</a>`;
-  return `<article class="lead dnp" id="sg-${l.id}"><div class="lhead"><div><b>${esc(l.name||'Unnamed')}</b> <span class="chip">DNP ×${l.tries}</span></div>${ph}</div>
+  return `<article class="lead dnp${l.claimed_by&&l.claimed_by!==ME?' taken':''}" id="sg-${l.id}">${claimBar(l)}<div class="lhead"><div><b>${esc(l.name||'Unnamed')}</b> <span class="chip">DNP ×${l.tries}</span></div>${ph}</div>
     <div class="meta">${l.inquiry_at?`Messaged <b>${dshort(l.inquiry_at.slice(0,10))}</b> · `:''}${l.first_day?`first called ${dshort(l.first_day)} · `:''}${l.last_day?`last tried ${dshort(l.last_day)}`:'no date in notes'}</div>
     ${l.last_note?`<div class="prev"><small class="hint">Last note</small> ${esc(l.last_note)}</div>`:''}
     ${g.key==='call_again'&&l.say?`<div class="say">${esc(l.say)}</div>`:''}
@@ -576,7 +615,8 @@ function doneCard(id,msg){
 function renderDnp(){
   if(!DNPG)return;
   const G=k=>DNPG.find(g=>g.key===k)||{leads:[],key:k,action:'call'};
-  const now=G('call_again'),unq=G('unqualify'),tom=G('later');
+  const W=g=>({...g,leads:g.leads.filter(whoMatch)});
+  const now=W(G('call_again')),unq=W(G('unqualify')),tom=W(G('later'));
   const ord=a=>SORT==='old'?a:[...a].reverse();
   document.getElementById('nDnp').textContent=now.leads.length;
   const showDnp=CF==='all'||CF==='dnp';
@@ -606,7 +646,10 @@ function drawToday(){
     return `<button class="${TYPE===k?'on':''}" onclick="setType('${k}')">${label} <span class="cnt">${n}</span></button>`}).join('');
   const dnpN=((DNPG||[]).find(g=>g.key==='call_again')||{leads:[]}).leads.length;
   colourSeg('colSeg',[...TODAY.to_call,...TODAY.follow_up].filter(keep),{dnp:dnpN,all:dnpN});
-  const call=TODAY.to_call.filter(keep).filter(cmatch).sort(order), fol=TODAY.follow_up.filter(keep).filter(cmatch).sort(byLast);
+  const all2=[...TODAY.to_call,...TODAY.follow_up,...((DNPG||[]).find(g=>g.key==='call_again')||{leads:[]}).leads];
+  document.getElementById('whoSeg').innerHTML=[['all','Everyone'],['mine','My leads'],['free','Not claimed']].map(([k,t])=>
+    `<button class="${WHOF===k?'on':''}" onclick="setWho('${k}')">${t} <span class="cnt">${all2.filter(l=>k==='all'||(k==='mine'?l.claimed_by===ME:!l.claimed_by)).length}</span></button>`).join('');
+  const call=TODAY.to_call.filter(keep).filter(cmatch).filter(whoMatch).sort(order), fol=TODAY.follow_up.filter(keep).filter(cmatch).filter(whoMatch).sort(byLast);
   document.getElementById('nCall').textContent=call.length;document.getElementById('nFollow').textContent=fol.length;
   document.getElementById('toCall').innerHTML=call.map(l=>row(l,false)).join('')||`<div class="empty">${CF!=='all'?'None in this colour.':TYPE==='all'?'Everyone has been called. Press Fetch new leads.':'No leads with this message.'}</div>`;
   document.getElementById('toFollow').innerHTML=fol.map(l=>row(l,true)).join('')||`<div class="empty">${CF!=='all'?'None in this colour.':'No follow-ups due today.'}</div>`;
@@ -869,7 +912,8 @@ async function askChat(q){const inp=document.getElementById('chatq');q=(q||inp.v
   const log=document.getElementById('chatlog');log.insertAdjacentHTML('beforeend',`<div class="me">${esc(q)}</div><div class="ai wait">Thinking with your latest numbers…</div>`);log.scrollTop=log.scrollHeight;
   const r=await fetch('/api/chat',{method:'POST',body:JSON.stringify({q,history:CHAT})}).then(r=>r.json()).catch(()=>({answer:'The app is not running.'}));
   const w=log.querySelector('.ai.wait');w.classList.remove('wait');w.textContent=r.answer;CHAT.push({role:'aparna',text:q},{role:'analyst',text:r.answer});log.scrollTop=log.scrollHeight}
-setView('today');timer=setInterval(load,1500);
+whoAmI();setView('today');timer=setInterval(load,1500);
+setInterval(()=>{if(VIEW==='today'&&!document.hidden)loadToday()},20000);  // see others' claims and calls
 </script>
 </body>
 </html>
