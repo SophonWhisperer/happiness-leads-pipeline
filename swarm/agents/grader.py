@@ -1,11 +1,11 @@
 """Grader agent: turn a call transcript into Aparna's colour code, with a one-line reason."""
 import re
-from .. import config
+from .. import config, programs
 from ..llm import ask_json
 
-# Rubric taken from the READ ME tab of the "ArtofLiving OMBW Dec 3-6" sheet.
-RUBRIC = """You grade a qualification call for the online Art of Living Happiness Program
-(Dec 3-6; morning or evening batch, both 6:30-8:30; donation Rs 3000). Use the caller's colour codes:
+# Colour codes from the caller's READ ME (first used for OMBW Dec 3-6). The program's own facts are
+# filled in per call from the Programs panel, so the same rubric works for every program.
+RUBRIC = """You grade a qualification call for this program: {summary} Use the caller's colour codes:
 purple = high confidence they will join. Remarks start with "Will do".
 yellow = interested but unclear. Remarks start with "Okay", or "Okay-Okay" if weaker.
 blue   = interested, but another date or format works better (other dates, in-person, a city).
@@ -13,15 +13,19 @@ repeater = already did the program and mainly wants follow-up sessions or info.
 low    = not interested, wants a free program, no time, refused to talk, said they'll call back.
 spam   = invalid number, bot, wrong person.
 dnp    = did not pick up.
-Fee worries, scepticism about online, or "will think about it" are yellow, not purple.
-Return JSON {"verdict":"purple|yellow|blue|repeater|low|spam|dnp","batch":"Morning|Evening|",
-"remarks":"short remark in the caller's style","reason":"one line"}."""
+Fee worries, doubts about the format, or "will think about it" are yellow, not purple.
+Return JSON {{"verdict":"purple|yellow|blue|repeater|low|spam|dnp","batch":"{batches}|",
+"remarks":"short remark in the caller's style","reason":"one line"}}."""
+
+def rubric(path=None):
+    f = programs.facts(path)
+    return RUBRIC.format(summary=f["summary"], batches="|".join(f["batch_names"]))
 
 def rules_grade(text):
     """Offline baseline that reads the caller's own remark conventions. Used for replay and as a
     floor the LLM grader has to beat in the eval."""
     t = (text or "").strip().lower()
-    batch = "Morning" if "morning" in t else "Evening" if "evening" in t else ""
+    batch = next((n for n in programs.facts()["batch_names"] if n.lower() in t), "")
     def out(v, why):
         return {"verdict": v, "batch": batch, "remarks": text, "reason": why}
     if not t or t.startswith("dnp"):
@@ -45,4 +49,4 @@ def rules_grade(text):
 def grade(transcript):
     if config.BRAIN == "rules":
         return rules_grade(transcript)
-    return ask_json(RUBRIC, transcript, model=config.GRADER_MODEL)
+    return ask_json(rubric(), transcript, model=config.GRADER_MODEL)

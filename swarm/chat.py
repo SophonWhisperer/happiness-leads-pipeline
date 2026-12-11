@@ -4,14 +4,14 @@ Claude can't change anything: it only reads that snapshot and answers."""
 import json, re
 from . import config, db, llm, ads_analysis, meta_ads, diagnose, programs
 
-SYSTEM = ("You are the analyst for an Art of Living Happiness Program campaign in India run by Aparna. Meta ads send people to "
-          "WhatsApp; she calls them and grades them High Intent (will register; stored as purple), Mid Intent (maybe; stored as yellow), "
+SYSTEM = ("You are the analyst for an Art of Living campaign in India. The program is described under 'program' in the "
+          "snapshot; talk only about that program. Meta ads send people to WhatsApp; the team calls them and grades them High Intent (will register; stored as purple), Mid Intent (maybe; stored as yellow), "
           "Next course high intent (wants a later date; stored as blue), Registered (green) "
           "or unqualified. Always call the grades High Intent, Mid Intent and Next course high intent in answers, never purple/yellow/blue. "
-          "Rs 3000 donation. Answer her question using ONLY the data snapshot given; "
+          "Answer the question using ONLY the data snapshot given; "
           "quote the numbers you rely on; if the data can't answer it, say what's missing. Be concise: short paragraphs or a few "
-          "bullets, plain words, rupees as ₹. End with the one next action you'd take, if there is one. You can't change her ads; "
-          "say where in Ads Manager she'd do it. No health claims in any ad copy you suggest. "
+          "bullets, plain words, rupees as ₹. End with the one next action you'd take, if there is one. You can't change the ads; "
+          "say where in Ads Manager to do it. No health claims in any ad copy you suggest. "
           "Per-ad 'exact', 'exact_purple' and 'exact_reached' count leads matched to their ad from the ad card on their WhatsApp chat: "
           "trust those over 'leads'/'purple', which also include day-split estimates for unmatched leads.")
 
@@ -22,7 +22,7 @@ def snapshot(path=None):
     keep = lambda d, ks: {k: d.get(k) for k in ks}
     p = programs.for_path(path) or {}
     snap = {
-        "program": {"name": p.get("name"), "starts_on": p.get("starts_on")},  # each program has its own leads and ad account
+        "program": programs.facts(path),  # each program has its own leads, ad campaigns and details
         "today": a["today"],
         "summary": a["summary"],
         "ads": [keep(x, ("name", "status", "spend", "conversations", "cost_per_conv", "ctr", "frequency", "leads", "purple",
@@ -44,7 +44,7 @@ def snapshot(path=None):
                                    "to_unqualify": len(p["calls"]["drop"])}
     return snap
 
-def ask(question, history=(), path=None):
+def ask(question, history=(), path=None, who=None):
     if not llm.available():
         return {"answer": "I can't find Claude Code on this Mac. In Terminal, run: which claude\n"
                           "• If it prints a path, add CLAUDE_BIN=<that path> to settings.env and restart ./run.sh.\n"
@@ -53,7 +53,7 @@ def ask(question, history=(), path=None):
     snap = snapshot(path)
     convo = "".join(f"\n{m['role'].title()}: {m['text']}" for m in list(history)[-6:])
     prompt = (f"Data snapshot (JSON):\n{json.dumps(snap, ensure_ascii=False, default=str)}\n\nConversation so far:{convo or ' (none)'}"
-              f"\n\nAparna asks: {question}")
+              f"\n\n{who or 'The user'} asks: {question}")
     try:
         return {"answer": llm.ask_text(SYSTEM, prompt).strip()}
     except Exception as e:

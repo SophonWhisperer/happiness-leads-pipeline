@@ -202,3 +202,69 @@ class MetaAccuracy(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SharedAccountFake(FakeMeta):
+    """One ad account, two campaigns: 10 holds ad 1 (program A), 20 holds ads 2 and 3 (program B)."""
+    CAMP = {"1": "10", "2": "20", "3": "20"}
+
+    def __call__(self, url, params=None):
+        path = urlparse(url).path
+        q = dict(params or {})
+        if path.endswith("/campaigns"):
+            self.calls.append((path, q))
+            return {"data": [{"id": "10", "name": "A camp"}, {"id": "20", "name": "B camp"}]}
+        want = None
+        for f in json.loads(q.get("filtering") or "[]"):
+            if f["field"] == "campaign.id":
+                want = set(f["value"])
+        if path.endswith("/insights") and q.get("level") == "campaign":
+            self.calls.append((path, q))
+            rows = [r for r in self.ad_rows + self.deleted if self.CAMP[r["ad_id"]] in want]
+            return {"data": [{**r, "campaign_id": self.CAMP[r["ad_id"]]} for r in rows]}
+        out = super().__call__(url, params)
+        if want is not None and isinstance(out, dict) and isinstance(out.get("data"), list):
+            out["data"] = [r for r in out["data"] if "ad_id" not in r or self.CAMP[r["ad_id"]] in want]
+        return out
+
+
+class SharedAdAccount(unittest.TestCase):
+    """Several programs on one ad account: each only sees its own campaigns' ads and spend."""
+    def setUp(self):
+        from swarm import programs
+        self.tmp = tempfile.TemporaryDirectory()
+        self.a, self.b = (os.path.join(self.tmp.name, n) for n in ("a.db", "b.db"))
+        for p in (self.a, self.b):
+            db.init(p)
+        progs = [{"id": "a", "path": self.a, "ad_account": "123", "campaigns": ["10"]},
+                 {"id": "b", "path": self.b, "ad_account": "123", "campaigns": []}]
+        self.patches = [mock.patch.object(programs, "every", lambda: progs),
+                        mock.patch.object(programs, "DATA", __import__("pathlib").Path(self.tmp.name))]
+        for p in self.patches:
+            p.start()
+
+    def tearDown(self):
+        for p in self.patches:
+            p.stop()
+        self.tmp.cleanup()
+
+    def spend(self, path):
+        with mock.patch.object(meta_ads, "_get", SharedAccountFake()):
+            meta_ads.sync(since=D[0], path=path)
+        with db.conn(path) as c:
+            return (round(c.execute("select sum(spend) from ad_daily").fetchone()[0], 2),
+                    round(c.execute("select sum(spend) from account_daily").fetchone()[0], 2),
+                    {r[0] for r in c.execute("select ad_id from ads")})
+
+    def test_ticked_campaign_only(self):
+        ads, total, ids = self.spend(self.a)
+        self.assertEqual(ids, {"1"})
+        self.assertAlmostEqual(ads, round(meta_total(AD_ROWS, "spend", "1"), 2))
+        self.assertAlmostEqual(total, ads)
+
+    def test_untick_program_gets_the_rest(self):
+        ads, total, ids = self.spend(self.b)
+        self.assertEqual(ids, {"2", "3"})
+        want = round(meta_total(AD_ROWS, "spend", "2") + meta_total(DELETED_ROWS, "spend"), 2)
+        self.assertAlmostEqual(ads, want)
+        self.assertAlmostEqual(total, want)

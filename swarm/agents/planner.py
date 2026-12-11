@@ -2,12 +2,11 @@
 on what to say, based on their own earlier notes. Ordering is plain rules; Claude (if connected) writes
 the "what to say" lines in Aparna's Hinglish style."""
 import re, datetime as dt
-from .. import db, llm, suggest, config
+from .. import db, llm, suggest, config, programs
 from .insights import WORRIES
 
 TO_CALL = ("new", "screened", "needs_review", "ready_to_call")
-PITCH = ("Happiness Program, Dec 3-6, online. Morning or evening batch, 6:30-8:30. Rs 3000 donation. "
-         "Sudarshan Kriya breathing technique; people report better sleep, less stress, more energy.")
+# The facts the call lines use come from the program on screen (Programs panel), never from one batch.
 
 def _last(r):
     return (r or "").split("-----")[0].strip()
@@ -29,21 +28,27 @@ def _when(batch, kind):
     return "Afternoon or early evening"
 
 def rule_line(p, worries):
+    f = programs.facts()
     notes = (p.get("notes") or "").lower()
     w = next((k for k, pat in WORRIES if re.search(pat, notes)), None)
+    course, dates, don = f["course"], f["dates"], f["donation_text"]
+    span = f"{f['days']} days" if f["days"] else "the program"
     if p["kind"] == "new":
         q = (p.get("ad_message") or "").lower()
         if re.search(r"fee|cost|price|charge|free", q):
-            return "They asked about price: lead with what they get in 4 days, then say it's a ₹3,000 donation."
+            return f"They asked about price: lead with what they get in {span}" + (f", then say it's a {don}." if don else ", then give the donation.")
         if re.search(r"tim|date|when|batch", q):
-            return "They asked about timings: offer both batches (6:30-8:30 morning or evening) and ask which suits."
-        return "Namaste, you asked about the Happiness Program on WhatsApp. Ask what made them curious, then share Dec 3-6 dates."
+            return (f"They asked about timings: offer the batches, {f['batch_text']}" if f["batch_text"] else "They asked about timings: share the batch times") + \
+                (f", for {dates}" if dates else "") + ", and ask which suits."
+        return f"Namaste, you asked about the {course} on WhatsApp. Ask what made them curious" + (f", then share the {dates} dates." if dates else ".")
     if w and w.startswith("Price"):
-        return "They hesitated on price last time: explain the ₹3,000 is a donation for 4 days with a teacher, then ask for the booking."
+        return (f"They hesitated on price last time: explain the {don} is for {span} with a teacher" if don else
+                f"They hesitated on price last time: explain what the donation covers over {span}") + ", then ask for the booking."
     if w and w.startswith("Timing"):
-        return "Timing was the worry: remind them it's 2 hours, online, and the evening batch runs after office."
-    if w and w.startswith("Unsure about online"):
-        return "They were unsure about online: say it's live with a teacher, cameras on, from home."
+        return "Timing was the worry: go over the batch times" + (f", {f['batch_text']}," if f["batch_text"] else "") + " and ask which fits their day."
+    if w and w.startswith("Unsure about"):
+        return ("They were unsure about online: say it's live with a teacher, cameras on, from home." if f["format"] == "online" else
+                "They were unsure about coming in person: say what the place is like" + (f" ({f['venue']})" if f["venue"] else "") + " and that it's with a teacher in a small group.")
     if w and w.startswith("Wants a later"):
         return "They wanted a later date: confirm the next batch dates and offer to hold a seat."
     if w and w.startswith("Needs to ask"):
@@ -51,8 +56,9 @@ def rule_line(p, worries):
     if p["kind"] == "purple":
         return "They said they'll do it: thank them, confirm their batch, and send the registration link while on the call."
     if p["kind"] == "dnp":
-        return "Short and warm: say who you are and that they messaged about the Happiness Program; ask for 2 minutes."
-    return "Ask how they're feeling about Dec 3-6 and whether morning or evening suits better."
+        return f"Short and warm: say who you are and that they messaged about the {course}; ask for 2 minutes."
+    batches = " or ".join(n.lower() for n in f["batch_names"])
+    return f"Ask how they're feeling about {dates or 'the program'} and whether {batches} suits better."
 
 def build_list(path=None, now=None):
     now = now or db.now_dt()
@@ -119,8 +125,8 @@ def run(path=None, say=lambda *a: None, worries=None, phase="list", plan=None):
                   "last_note": (p.get("notes") or "")[:240]} for p in top]
         try:
             out = llm.ask_json(
-                "You coach a volunteer who calls people who asked about the Art of Living Happiness Program on WhatsApp. "
-                "Facts: " + PITCH + " Write in natural Hinglish (Hindi in Roman letters mixed with English), warm, short. "
+                f"You coach a volunteer who calls people who asked about the Art of Living {programs.facts(path)['course']} on WhatsApp. "
+                "Facts: " + programs.facts(path)["summary"] + " Write in natural Hinglish (Hindi in Roman letters mixed with English), warm, short. "
                 "Never promise health cures or results. Base each line on that person's own note.",
                 "Common worries this week: " + ", ".join(worries or []) + "\n\nPeople:\n" + "\n".join(map(str, items)) +
                 "\n\nReturn {\"lines\": {\"<id>\": \"one or two sentences: what to say first and the one worry to address\"}}",

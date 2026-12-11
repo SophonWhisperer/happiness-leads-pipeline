@@ -492,6 +492,45 @@ def claim(which, lid, who, release=False, force=False):
         db.log(c, lid, who or "you", l["state"], l["state"], {"claimed_by": {"from": l["claimed_by"], "to": new}})
     return {"ok": True, "claimed_by": new}
 
+PEOPLE = ROOT / "data" / "people.json"
+
+def people():
+    """Everyone who has used the app: the names picked at login, plus anyone on a lead."""
+    names = set(json.loads(PEOPLE.read_text())) if PEOPLE.exists() else set()
+    for p in programs.every():
+        if Path(p["path"]).exists():
+            try:
+                with db.conn(p["path"]) as c:
+                    names |= {r[0] for r in c.execute("select distinct claimed_by from leads where claimed_by is not null")}
+            except Exception:
+                pass
+    return sorted(n for n in names if n)
+
+def add_person(name):
+    name = re.sub(r"\s+", " ", (name or "")).strip()[:40]
+    names = set(json.loads(PEOPLE.read_text())) if PEOPLE.exists() else set()
+    if name and name not in names:
+        PEOPLE.write_text(json.dumps(sorted(names | {name}), ensure_ascii=False))
+    return people()
+
+def campaign_list():
+    """The Meta campaigns in this program's ad account, and which program each one counts for."""
+    here = programs.active()
+    acct = programs.clean_account(here.get("ad_account"))
+    if not acct or not config.get("META_TOKEN"):
+        return {"campaigns": [], "why": "Add the program's Meta ad account id first." if not acct else "Meta isn't connected (META_TOKEN)."}
+    try:
+        camps = meta_ads.account_campaigns(config.get("META_TOKEN"), acct)
+    except meta_ads.AdsError as e:
+        return {"campaigns": [], "why": str(e)}
+    sharing = [p for p in programs.every() if programs.clean_account(p.get("ad_account")) == acct]
+    ticked = {c: p["name"] for p in sharing for c in p.get("campaigns") or []}
+    rest = [p["name"] for p in sharing if not p.get("campaigns")]
+    for c in camps:
+        c["program"] = ticked.get(c["id"]) or (rest[0] if len(rest) == 1 else None)
+        c["mine"] = c["id"] in (here.get("campaigns") or [])
+    return {"campaigns": camps, "rest": rest, "programs_on_account": [p["name"] for p in sharing]}
+
 def start_replay(speed):
     if REPLAY["proc"] and REPLAY["proc"].poll() is None:
         REPLAY["proc"].terminate()
@@ -542,11 +581,13 @@ class H(BaseHTTPRequestHandler):
             return self.send((ROOT / "web" / "index.html").read_bytes(), ctype="text/html; charset=utf-8")
         if u.path == "/api/me":
             tn = self.headers.get("Tailscale-User-Name") or ""
-            return self.send({"owner": self.is_owner(), "suggest": "" if "=?" in tn else tn.split(" ")[0]})
+            return self.send({"owner": self.is_owner(), "suggest": "" if "=?" in tn else tn.split(" ")[0], "people": people()})
         if u.path == "/api/board":
             return self.send(board(which))
         if u.path == "/api/programs":
-            return self.send({**programs.summary(), "active": programs.active()["id"]})
+            return self.send({**programs.summary(), "active": programs.active()["id"], "facts": programs.facts()})
+        if u.path == "/api/meta/campaigns":
+            return self.send(campaign_list())
         if u.path == "/api/bring_over":
             return self.send(bring_over_list(q.get("from")))
         m = re.fullmatch(r"/api/lead/(\d+)", u.path)
@@ -596,6 +637,8 @@ class H(BaseHTTPRequestHandler):
                 return self.send({"error": str(e)}, 400)
         if u.path == "/api/bring_over":
             return self.send(bring_over(body.get("from"), body.get("ids")))
+        if u.path == "/api/people":
+            return self.send({"people": add_person(body.get("name"))})
         if u.path == "/api/leads":
             return self.send(paste_leads(body.get("text", "")))
         if u.path == "/api/ads/sync":
@@ -610,7 +653,7 @@ class H(BaseHTTPRequestHandler):
         if u.path == "/api/flywheel/approve":
             return self.send(flywheel.approve(body.get("job"), int(body.get("i", -1))))
         if u.path == "/api/chat":
-            return self.send(chat.ask((body.get("q") or "").strip()[:2000], body.get("history") or [], DBS["live"]))
+            return self.send(chat.ask((body.get("q") or "").strip()[:2000], body.get("history") or [], DBS["live"], self.who()))
         if u.path == "/api/diagnose":
             return self.send(diagnose.start(DBS["live"], demo=bool(body.get("demo"))))
         if u.path == "/api/fetch":

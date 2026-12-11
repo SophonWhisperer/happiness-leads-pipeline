@@ -16,20 +16,37 @@ FILE = DATA / "programs.json"
 _lock = threading.Lock()
 _local = threading.local()
 
+# What every program can say about itself. Everything the app writes for a program (call lines, the Grader's
+# rules, ad suggestions, the chat) comes from these, never from text about one particular batch.
+FIELDS = {"name": "", "course": "Happiness Program", "ad_account": "", "campaigns": [], "leads_from": "", "ads_from": "", "starts_on": "", "ends_on": "",
+          "donation": None, "format": "online", "venue": "", "batches": [], "pitch": ""}
+
+# The two programs that existed when programs were added. Filled in under any field the saved file lacks.
+KNOWN = {
+    "ombw-dec-3-6": {"name": "OMBW Dec 3-6", "db": "leads.db", "leads_from": "2026-11-15", "ads_from": "2026-11-15",
+                     "starts_on": "2026-12-03", "ends_on": "2026-12-06", "donation": int(config.get("DONATION", "3000")), "format": "online",
+                     "batches": [{"name": "Morning", "time": "6:30-8:30am"}, {"name": "Evening", "time": "6:30-8:30pm"}],
+                     "pitch": "Sudarshan Kriya breathing technique, live with a teacher; people report better sleep, less stress, more energy."},
+    "offline-dec-17-20": {"name": "Dec 17-20 Offline program", "db": "program-offline-dec-17-20.db", "leads_from": "2026-12-11",
+                          "ads_from": "2026-12-01", "starts_on": "2026-12-17", "ends_on": "2026-12-20", "format": "offline",
+                          "batches": [{"name": "Morning", "time": ""}, {"name": "Evening", "time": ""}]},
+}
+
 def _defaults():
     # Everything before programs existed belongs to OMBW Dec 3-6 and stays in data/leads.db.
-    return {"current": "offline-dec-17-20", "programs": [
-        {"id": "ombw-dec-3-6", "name": "OMBW Dec 3-6", "db": "leads.db",
-         "ad_account": (config.get("META_AD_ACCOUNT") or "").replace("act_", "").strip(),
-         "leads_from": config.get("FETCH_SINCE", "2026-11-15")[:10], "ads_from": "2026-11-15", "starts_on": config.get("COURSE_START", "2026-12-03")},
-        {"id": "offline-dec-17-20", "name": "Dec 17-20 Offline program", "db": "program-offline-dec-17-20.db",
-         "ad_account": "", "leads_from": "2026-12-11", "ads_from": "2026-12-01", "starts_on": "2026-12-17"},
-    ]}
+    old = {**KNOWN["ombw-dec-3-6"], "id": "ombw-dec-3-6",
+           "ad_account": (config.get("META_AD_ACCOUNT") or "").replace("act_", "").strip()}
+    return {"current": "offline-dec-17-20", "programs": [old, {**KNOWN["offline-dec-17-20"], "id": "offline-dec-17-20"}]}
+
+def _fill(p):
+    return {**FIELDS, **KNOWN.get(p["id"], {}), **{k: v for k, v in p.items() if v not in (None, "", [])}}
 
 def load():
     """The saved list, or the two starting programs until something is changed (only then is the file written)."""
     with _lock:
-        return json.loads(FILE.read_text()) if FILE.exists() else _defaults()
+        d = json.loads(FILE.read_text()) if FILE.exists() else _defaults()
+    d["programs"] = [_fill(p) for p in d["programs"]]
+    return d
 
 def _save(d):
     with _lock:
@@ -63,6 +80,11 @@ def use(pid):
 def active():
     return get(getattr(_local, "pid", None)) or current()
 
+def bind(path):
+    """For a background thread (Diagnose, the Creative agent): work on the program whose database is `path`."""
+    if path:
+        db.ACTIVE.path = path
+
 @contextlib.contextmanager
 def using(pid):
     before_pid, before_path = getattr(_local, "pid", None), getattr(db.ACTIVE, "path", None)
@@ -70,6 +92,9 @@ def using(pid):
         yield use(pid)
     finally:
         _local.pid, db.ACTIVE.path = before_pid, before_path
+
+def clean_account(v):
+    return (v or "").replace("act_", "").strip()
 
 def ad_account(path=None):
     p = for_path(path)
@@ -91,6 +116,15 @@ def ads_from(path=None):
 def slug(name):
     return re.sub(r"[^a-z0-9]+", "-", (name or "").lower()).strip("-")[:40] or "program"
 
+def _resync(p):
+    """Its Meta setup changed: pull again on the next look at Strategic insights."""
+    if (DATA / p["db"]).exists():
+        try:
+            with db.conn(str(DATA / p["db"])) as c:
+                c.execute("delete from meta_sync")
+        except Exception:
+            pass
+
 def save(body):
     """Add a program, or change one (name, dates, Meta ad account), and optionally make it the current one."""
     d = load()
@@ -104,12 +138,13 @@ def save(body):
         while any(x["id"] == pid for x in d["programs"]):
             pid += "-2"
         today = dt.date.today()
-        p = {"id": pid, "name": name, "db": f"program-{pid}.db", "ad_account": "", "leads_from": today.isoformat(),
-             "ads_from": (today - dt.timedelta(days=14)).isoformat(), "starts_on": ""}
+        p = {**FIELDS, "id": pid, "name": name, "db": f"program-{pid}.db", "leads_from": today.isoformat(),
+             "ads_from": (today - dt.timedelta(days=14)).isoformat(),
+             "batches": [{"name": "Morning", "time": ""}, {"name": "Evening", "time": ""}]}
         d["programs"].append(p)
     if name:
         p["name"] = name
-    for k in ("leads_from", "starts_on"):
+    for k in ("leads_from", "starts_on", "ends_on"):
         if k in body and body[k] is not None:
             v = (body[k] or "").strip()
             if v and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", v):
@@ -117,13 +152,27 @@ def save(body):
             p[k] = v
     if "ad_account" in body:
         v = re.sub(r"\D", "", (body["ad_account"] or "").replace("act_", ""))
-        if v != p.get("ad_account") and (DATA / p["db"]).exists():
-            try:  # a different ad account: pull from Meta again on the next look at Strategic insights
-                with db.conn(str(DATA / p["db"])) as c:
-                    c.execute("delete from meta_sync")
-            except Exception:
-                pass
+        if v != p.get("ad_account"):
+            _resync(p)
         p["ad_account"] = v
+    for k in ("venue", "pitch", "course"):
+        if k in body:
+            p[k] = (body[k] or "").strip()[:400]
+    if body.get("format") in ("online", "offline"):
+        p["format"] = body["format"]
+    if "donation" in body:
+        v = re.sub(r"[^\d]", "", str(body["donation"] or ""))
+        p["donation"] = int(v) if v else None
+    if isinstance(body.get("batches"), list):
+        p["batches"] = [{"name": str(b.get("name") or "").strip()[:30], "time": str(b.get("time") or "").strip()[:40]}
+                        for b in body["batches"] if str(b.get("name") or "").strip()][:6]
+    if isinstance(body.get("campaigns"), list):
+        camps = [str(x) for x in body["campaigns"] if re.fullmatch(r"\d+", str(x))]
+        if sorted(camps) != sorted(p.get("campaigns") or []):
+            for o in d["programs"]:  # the programs sharing this ad account split its campaigns differently now
+                if o is p or clean_account(o.get("ad_account")) == clean_account(p.get("ad_account")):
+                    _resync({**o, "db": o.get("db") or KNOWN.get(o["id"], {}).get("db", "")})
+        p["campaigns"] = camps
     if body.get("make_current"):
         d["current"] = p["id"]
     _save(d)
@@ -140,7 +189,7 @@ def summary():
                     n = c.execute("select count(*) from leads").fetchone()[0]
             except Exception:
                 n = 0
-        out.append({k: p.get(k) for k in ("id", "name", "ad_account", "leads_from", "starts_on")} | {"leads": n})
+        out.append({k: p.get(k) for k in FIELDS if k != "ads_from"} | {"id": p["id"], "leads": n})
     return {"programs": out, "current": d.get("current")}
 
 def elsewhere(phone, pid):
@@ -158,3 +207,40 @@ def elsewhere(phone, pid):
         if r:
             found.append((p, dict(r)))
     return found
+
+def _day(iso):
+    d = dt.date.fromisoformat(iso)
+    return d, f"{d:%b} {d.day}"
+
+def dates_text(p):
+    """"Dec 17-20", "Dec 30 - Jan 2", or "" when no dates are set."""
+    try:
+        a, at = _day(p["starts_on"])
+    except Exception:
+        return ""
+    try:
+        b, bt = _day(p.get("ends_on"))
+    except Exception:
+        return at
+    return f"{at}-{b.day}" if (a.year, a.month) == (b.year, b.month) else f"{at} - {bt}"
+
+def facts(path=None):
+    """Everything the app says about the program on screen (or the one whose database is `path`)."""
+    p = for_path(path) or active()
+    batches = [b for b in p.get("batches") or [] if b.get("name")]
+    don = p.get("donation")
+    f = {"name": p["name"], "course": p.get("course") or "Happiness Program", "dates": dates_text(p), "format": p.get("format") or "online", "venue": p.get("venue") or "",
+         "donation": don, "donation_text": f"₹{don:,} donation" if don else "", "batches": batches,
+         "batch_names": [b["name"] for b in batches] or ["Morning", "Evening"], "pitch": p.get("pitch") or "",
+         "days": None}
+    try:
+        f["days"] = (dt.date.fromisoformat(p["ends_on"]) - dt.date.fromisoformat(p["starts_on"])).days + 1
+    except Exception:
+        pass
+    f["batch_text"] = " or ".join(f"{b['name'].lower()}" + (f" ({b['time']})" if b.get("time") else "") for b in batches)
+    where = ("in person" + (f" at {f['venue']}" if f["venue"] else "")) if f["format"] == "offline" else "live online"
+    f["where"] = where
+    f["summary"] = ", ".join(x for x in [f"Art of Living {f['course']}", f["dates"], where] if x) + ". " + \
+        (f"Batches: {f['batch_text']}. " if f["batch_text"] else "") + \
+        (f"{f['donation_text'].replace('₹', 'Rs ')}. " if don else "") + f["pitch"]
+    return f

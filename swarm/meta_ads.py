@@ -24,7 +24,43 @@ create table if not exists account_daily(day text primary key, spend real, impre
 ALL_STATUSES = ["ACTIVE", "PAUSED", "DELETED", "ARCHIVED", "PENDING_REVIEW", "DISAPPROVED", "PREAPPROVED",
                 "PENDING_BILLING_INFO", "CAMPAIGN_PAUSED", "ADSET_PAUSED", "IN_PROCESS", "WITH_ISSUES"]
 EVERY_AD = json.dumps([{"field": "ad.effective_status", "operator": "IN", "value": ALL_STATUSES}])
+
+def local_image(ad_name):
+    """/creatives/<file> for her own copy of this ad's picture in data/creatives, or None."""
+    import re as _re
+    root = programs.DATA / "creatives"
+    name = (ad_name or "").strip()
+    if not name or not root.is_dir():
+        return None
+    want = {_re.sub(r"[^a-z0-9]+", "", name.lower())}
+    if LOCAL_CREATIVES.get(name.lower()):
+        want.add(_re.sub(r"[^a-z0-9]+", "", LOCAL_CREATIVES[name.lower()].rsplit(".", 1)[0]))
+    for f in sorted(root.iterdir()):
+        stem, _, ext = f.name.rpartition(".")
+        if ext.lower() in ("png", "jpg", "jpeg", "webp") and _re.sub(r"[^a-z0-9]+", "", stem.lower()) in want \
+                and _re.fullmatch(r"[\w.-]+", f.name):
+            return f"/creatives/{f.name}"
+    return None
+
+def every_ad(camps=None):
+    """Every ad, deleted ones too; only in these campaigns when a program has its own (None = whole account)."""
+    if camps is None:
+        return EVERY_AD
+    return json.dumps([{"field": "ad.effective_status", "operator": "IN", "value": ALL_STATUSES},
+                       {"field": "campaign.id", "operator": "IN", "value": sorted(camps)}])
+
+def _by_day(rows):
+    out = {}
+    for r in rows:
+        d = out.setdefault(r["date_start"], {"date_start": r["date_start"], "spend": 0.0, "impressions": 0, "clicks": 0, "actions": []})
+        d["spend"] += float(r.get("spend", 0) or 0)
+        d["impressions"] += int(r.get("impressions", 0) or 0)
+        d["clicks"] += int(r.get("clicks", 0) or 0)
+        d["actions"] += r.get("actions") or []
+    return list(out.values())
 # Her own copies of the creatives (data/creatives/, not in git) look better than Meta's small thumbnails.
+# Any ad works: save the picture as data/creatives/<ad name>.png (or .jpg), e.g. "Tree Ad.png". The four
+# OMBW ads also keep their old short file names below.
 LOCAL_CREATIVES = {"tree ad": "tree.png", "statistics ad": "statistics.png", "pieces of mind ad": "pieces.png",
                    "genuine smile video ad": "video.jpg"}
 FRESH_MINUTES = 10  # the Ads tab and Diagnose pull from Meta again when the last pull is older than this
@@ -115,6 +151,39 @@ def _conv(r):
 
 NO_ACCOUNT = "This program has no Meta ad account yet. Add its ad account id under Programs (top left)."
 
+def account_campaigns(token, acct):
+    """Every campaign in the ad account (any status), newest first. Kept in data/ so the Programs panel
+    can show them even when Meta can't be reached."""
+    cache = programs.DATA / f"meta_campaigns_{acct}.json"
+    try:
+        rows = _pages(f"{API}/act_{acct}/campaigns", {"access_token": token, "limit": 200,
+                      "fields": "id,name,effective_status,start_time",
+                      "filtering": json.dumps([{"field": "effective_status", "operator": "IN", "value": ALL_STATUSES}])})
+        rows = [{k: r.get(k) for k in ("id", "name", "effective_status", "start_time")} for r in rows]
+        rows.sort(key=lambda r: r.get("start_time") or "", reverse=True)
+        cache.write_text(json.dumps(rows))
+        return rows
+    except AdsError:
+        if cache.exists():
+            return json.loads(cache.read_text())
+        raise
+
+def program_campaigns(path, acct, token):
+    """Which campaigns belong to this program: the ones ticked for it under Programs. A program with none
+    ticked gets every campaign that no other program on the same ad account has ticked, so one program alone
+    on an account needs no ticking. None means the whole account (no filter)."""
+    p = programs.for_path(path)
+    if p is None:
+        return None
+    if p.get("campaigns"):
+        return set(p["campaigns"])
+    taken = {c for o in programs.every() if o["id"] != p["id"] and programs.clean_account(o.get("ad_account")) == acct
+             for c in (o.get("campaigns") or [])}
+    sharing = [o for o in programs.every() if o["id"] != p["id"] and programs.clean_account(o.get("ad_account")) == acct]
+    if not sharing:
+        return None
+    return {c["id"] for c in account_campaigns(token, acct)} - taken
+
 def sync(since=None, until=None, path=None, acct=None):
     """Pull everything the Ads tab and the Ads Analyst use, straight from Meta: results per ad per day,
     the same split by age and gender, each ad's creative, and each ad set's daily budget."""
@@ -127,14 +196,30 @@ def sync(since=None, until=None, path=None, acct=None):
     since = since or programs.ads_from(path)
     until = until or dt.date.today().isoformat()
     init(path)
-    base = {"access_token": token, "level": "ad", "time_increment": 1, "limit": 500, "filtering": EVERY_AD,
+    try:
+        camps = program_campaigns(path, acct, token)  # several programs can share one ad account
+    except AdsError as e:
+        camps = None
+        with db.conn(path) as c:
+            c.execute("insert or replace into meta_sync values(1, (select at from meta_sync where id=1), ?)", (str(e),))
+        raise
+    if camps is not None and not camps:
+        raise AdsError("No Meta campaigns belong to this program yet. Tick them under Programs.")
+    base = {"access_token": token, "level": "ad", "time_increment": 1, "limit": 500, "filtering": every_ad(camps),
             "time_range": json.dumps({"since": since, "until": until})}
     try:
         rows = _pages(f"{API}/act_{acct}/insights", {**base, "fields": "ad_id,ad_name,adset_name,campaign_name,spend,impressions,reach,clicks,frequency,actions"})
         aud = _pages(f"{API}/act_{acct}/insights", {**base, "breakdowns": "age,gender", "fields": "ad_id,spend,impressions,reach,actions"})
-        acct_rows = _pages(f"{API}/act_{acct}/insights", {**{k: v for k, v in base.items() if k != "filtering"},
-                                                          "level": "account", "fields": "spend,impressions,clicks,actions"})
-        sets = _pages(f"{API}/act_{acct}/adsets", {"access_token": token, "limit": 200, "fields": "name,daily_budget,effective_status"})
+        if camps is None:  # Meta's own account total: the figure Ads Manager shows
+            acct_rows = _pages(f"{API}/act_{acct}/insights", {**{k: v for k, v in base.items() if k != "filtering"},
+                                                              "level": "account", "fields": "spend,impressions,clicks,actions"})
+        else:  # this program's campaigns only, summed per day (deleted ones included)
+            acct_rows = _by_day(_pages(f"{API}/act_{acct}/insights", {**base, "level": "campaign",
+                                       "filtering": json.dumps([{"field": "campaign.id", "operator": "IN", "value": sorted(camps)}]),
+                                       "fields": "campaign_id,spend,impressions,clicks,actions"}))
+        sets = _pages(f"{API}/act_{acct}/adsets", {"access_token": token, "limit": 200, "fields": "name,daily_budget,effective_status,campaign_id"})
+        if camps is not None:
+            sets = [s for s in sets if s.get("campaign_id") in camps]
     except AdsError as e:
         with db.conn(path) as c:
             c.execute("insert or replace into meta_sync values(1, (select at from meta_sync where id=1), ?)", (str(e),))
@@ -167,9 +252,7 @@ def sync(since=None, until=None, path=None, acct=None):
         except AdsError:
             a = {}
         cr = a.get("creative", {})
-        local = LOCAL_CREATIVES.get((r["ad_name"] or "").strip().lower())
-        root = __import__("pathlib").Path(__file__).resolve().parent.parent / "data" / "creatives"
-        thumb = f"/creatives/{local}" if local and (root / local).exists() else cr.get("thumbnail_url")
+        thumb = local_image(r["ad_name"]) or cr.get("thumbnail_url")
         with db.conn(path) as c:
             c.execute("insert or replace into ads(ad_id,name,campaign,adset,status,thumbnail,body,title,sample,refs)"
                       " values(?,?,?,?,?,?,?,?,0,?)",
@@ -177,7 +260,7 @@ def sync(since=None, until=None, path=None, acct=None):
                        cr.get("body") or _first_text(cr, ("message",)), cr.get("title") or _first_text(cr, ("name", "title")),
                        json.dumps(creative_refs(ad_id, cr), ensure_ascii=False)))
     from . import meta_insights
-    extra_errors = meta_insights.sync_extra(token, acct, since, until, path)
+    extra_errors = meta_insights.sync_extra(token, acct, since, until, path, camps)
     with db.conn(path) as c:
         c.execute("insert or replace into meta_sync values(1, ?, ?)", (dt.datetime.now().isoformat(timespec="seconds"),
                   ("Some Meta data couldn't be read: " + ", ".join(extra_errors)) if extra_errors else None))

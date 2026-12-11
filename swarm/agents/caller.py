@@ -5,11 +5,12 @@ bolna = real call through Bolna. Results come back on the /webhooks/bolna endpoi
 Hard guardrails live here, not in the prompt: consent, calling hours, and the demo allowlist.
 """
 import json, datetime as dt, urllib.request
-from .. import config, db, net
+from .. import config, db, net, programs
 
-OPENING = ("Namaste, main Art of Living ki taraf se ek AI assistant bol rahi hoon. "
-           "Aapne WhatsApp pe Happiness Program ke baare mein poocha tha. "
-           "Kya abhi do minute baat kar sakte hain? Aap kabhi bhi kisi volunteer se baat karne ko keh sakte hain.")
+def opening():
+    return ("Namaste, main Art of Living ki taraf se ek AI assistant bol rahi hoon. "
+            f"Aapne WhatsApp pe {programs.facts()['course']} ke baare mein poocha tha. "
+            "Kya abhi do minute baat kar sakte hain? Aap kabhi bhi kisi volunteer se baat karne ko keh sakte hain.")
 
 def in_call_window(at=None):
     h = (at or db.now_dt()).hour
