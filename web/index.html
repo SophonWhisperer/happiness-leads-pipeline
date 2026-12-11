@@ -194,7 +194,10 @@ details.more .lead{border:0;border-top:1px solid var(--line);border-radius:0;pad
 .me{font-size:12px;color:var(--muted)}.me button{font:inherit;font-size:12px;border:0;background:none;color:var(--accent);cursor:pointer;padding:0 4px}
 .namebox{position:fixed;inset:0;background:rgba(20,14,40,.45);display:grid;place-items:center;z-index:50}
 .namebox form{background:var(--surface);border-radius:12px;padding:22px;display:grid;gap:10px;width:min(340px,90vw)}
-.namebox input{font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:8px}
+.namebox input,.namebox select{font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:8px;width:100%;margin-top:4px;background:var(--surface);color:inherit}
+.namebox label{display:block}
+.camps{display:grid;gap:4px;max-height:200px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:6px}
+.camps label{display:flex;gap:6px;align-items:flex-start;font-size:13px}.camps small{color:var(--muted)}
 .lhead{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:baseline}
 .phone{font-variant-numeric:tabular-nums;color:var(--accent);font-weight:600;text-decoration:none}
 .meta{font-size:12px;color:var(--muted)}
@@ -378,9 +381,13 @@ details.more .lead{border:0;border-top:1px solid var(--line);border-radius:0;pad
     <div class="panel"><h3>Agent activity</h3><div class="feed" id="feed"></div></div>
   </aside>
 </main>
-<div class="namebox" id="nameBox" hidden><form onsubmit="event.preventDefault();setMe(document.getElementById('nameIn').value)">
-  <b>What's your name?</b><span class="hint">It shows on the leads you call, so nobody calls the same person twice.</span>
-  <input id="nameIn" autocomplete="given-name" maxlength="40" required><button class="btn">Continue</button></form></div>
+<div class="namebox" id="nameBox" hidden><form onsubmit="event.preventDefault();login()">
+  <b>Who's working, and on which program?</b><span class="hint">Your name shows on the leads you call, so nobody calls the same person twice. Everything you see is for the program you pick, until you switch it at the top.</span>
+  <label class="hint">Your name <select id="nameSel" onchange="document.getElementById('nameIn').hidden=this.value!=='__new';if(this.value==='__new')document.getElementById('nameIn').focus()"></select></label>
+  <input id="nameIn" autocomplete="given-name" maxlength="40" placeholder="Type your name" hidden>
+  <label class="hint">Program <select id="progSel"></select></label>
+  <span class="out" id="loginOut"></span>
+  <button class="btn">Start</button></form></div>
 <div class="drawer" id="drawer" hidden></div>
 <div class="drawer flyp" id="flyPanel" hidden></div>
 <script>
@@ -391,11 +398,25 @@ const _fetch=window.fetch.bind(window);
 window.fetch=(u,o={})=>_fetch(u,{...o,headers:{...(o.headers||{}),'X-Who':encodeURIComponent(ME),...(typeof u==='string'&&u.startsWith('/api/')&&PROG?{'X-Program':PROG}:{})}});
 function setMe(n){n=(n||'').trim().replace(/\s+/g,' ').slice(0,40);if(!n)return;ME=n;try{localStorage.setItem('who',n)}catch(e){}
   document.getElementById('nameBox').hidden=true;showMe();if(VIEW==='today')loadToday()}
-function askName(){const b=document.getElementById('nameBox'),i=document.getElementById('nameIn');i.value=ME;b.hidden=false;i.focus()}
+// Login: pick your name and the program you're working on. Both are remembered on this computer.
+let PEOPLE=[], SUGGEST='';
+function askName(){
+  const ns=document.getElementById('nameSel'),names=[...new Set([...PEOPLE,...(ME?[ME]:[])])].sort();
+  const pick=ME||(names.includes(SUGGEST)?SUGGEST:'');
+  ns.innerHTML=`<option value="" disabled ${pick?'':'selected'}>Pick your name</option>`+names.map(n=>`<option ${n===pick?'selected':''}>${esc(n)}</option>`).join('')+'<option value="__new">Someone new…</option>';
+  const ni=document.getElementById('nameIn');ni.value=!names.length?SUGGEST:'';ni.hidden=!!names.length;if(!names.length)ns.value='__new';
+  document.getElementById('progSel').innerHTML=PROGS.map(p=>`<option value="${esc(p.id)}" ${p.id===PROG?'selected':''}>${esc(p.name)}</option>`).join('');
+  document.getElementById('loginOut').textContent='';document.getElementById('nameBox').hidden=false}
+async function login(){
+  const sel=document.getElementById('nameSel').value,name=(sel==='__new'?document.getElementById('nameIn').value:sel).trim();
+  if(!name){document.getElementById('loginOut').textContent='Pick or type your name.';return}
+  const r=await fetch('/api/people',{method:'POST',body:JSON.stringify({name})}).then(r=>r.json()).catch(()=>({}));if(r.people)PEOPLE=r.people;
+  setMe(name);setProg(document.getElementById('progSel').value)}
 function showMe(){document.getElementById('meBox').innerHTML=ME?`You're <b>${esc(ME)}</b><button onclick="askName()">change</button>`:''}
-async function whoAmI(){const r=await _fetch('/api/me').then(r=>r.json()).catch(()=>({owner:true}));OWNER=r.owner;
+async function whoAmI(){const r=await _fetch('/api/me').then(r=>r.json()).catch(()=>({owner:true}));OWNER=r.owner;PEOPLE=r.people||[];SUGGEST=r.suggest||'';
   const sb=document.getElementById('syncBtn');if(sb)sb.hidden=!OWNER;
-  if(!ME){document.getElementById('nameIn').value=r.suggest||'';askName()}else showMe()}
+  let picked=null;try{picked=localStorage.getItem('program')}catch(e){}
+  if(!ME||!picked)askName();else showMe()}
 // Claiming: put your name on a lead before you call, so others see it's taken.
 let WHOF='all';
 function whoMatch(l){return WHOF==='all'||(WHOF==='mine'?l.claimed_by===ME:!l.claimed_by)}
@@ -415,32 +436,54 @@ function confirmTake(id){const b=document.querySelector(`#lead-${id} .claim, #sg
 let DB='live', timer=null;
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 // Programs: each has its own leads database. Every /api call says which program this screen is on.
-let PROG=(()=>{try{return localStorage.getItem('program')||''}catch(e){return''}})(), PROGS=[], CURRENT='';
+let PROG=(()=>{try{return localStorage.getItem('program')||''}catch(e){return''}})(), PROGS=[], CURRENT='', FACTS={}, BATCHES=['Morning','Evening'];
+// The batch buttons on a card: this program's batches (Programs panel), not a fixed Morning/Evening.
+function batchBtns(id,cur){return `<span class="seg small">${BATCHES.map((b,i)=>`<button id="b-${id}-${i}" class="${cur===b?'on':''}" onclick="pickBatch(${id},${i})">${esc(b)}</button>`).join('')}</span>`}
 async function loadPrograms(){const r=await fetch('/api/programs').then(r=>r.json());PROGS=r.programs;CURRENT=r.current;
-  if(!PROG||!PROGS.some(p=>p.id===PROG))PROG=r.current;
+  if(!PROG||!PROGS.some(p=>p.id===PROG)){PROG=r.current;return loadPrograms()}
+  FACTS=r.facts||{};BATCHES=FACTS.batch_names&&FACTS.batch_names.length?FACTS.batch_names:['Morning','Evening'];
   document.getElementById('prog').innerHTML=PROGS.map(p=>`<option value="${esc(p.id)}" ${p.id===PROG?'selected':''}>${esc(p.name)}</option>`).join('');
   document.getElementById('bringBtn').hidden=PROGS.length<2}
 function setProg(id){PROG=id;try{localStorage.setItem('program',id)}catch(e){}
   TODAY=null;DNPG=null;const bd=document.getElementById('board');if(bd)bd.dataset.html='';drawer.hidden=true;
   ['toCall','toFollow','toDnp'].forEach(x=>{const e=document.getElementById(x);if(e)e.innerHTML='<div class="empty">Loading…</div>'});
-  document.getElementById('prog').value=id;document.getElementById('fetchOut').textContent='';setView(VIEW==='replay'?'today':VIEW)}
-function progForm(p){const k=p.id||'new';
-  return `<div class="pgform"><label class="hint">Name <input id="pg-${k}-name" value="${esc(p.name)}" placeholder="e.g. Dec 17-20 Offline program"></label>
-  <label class="hint">Count WhatsApp chats that start on or after <input type="date" id="pg-${k}-from" value="${esc(p.leads_from||'')}"></label>
-  <label class="hint">Program starts <input type="date" id="pg-${k}-start" value="${esc(p.starts_on||'')}"></label>
-  <label class="hint">Meta ad account id <input id="pg-${k}-acct" value="${esc(p.ad_account||'')}" placeholder="the number after act= in Ads Manager's address bar"></label>
+  document.getElementById('prog').value=id;document.getElementById('fetchOut').textContent='';
+  loadPrograms().catch(()=>{}).then(()=>setView(VIEW==='replay'?'today':VIEW))}
+function progForm(p){const k=p.id||'new',v=x=>esc(p[x]??'');
+  const bt=(p.batches||[]).map(b=>b.name+(b.time?': '+b.time:'')).join('\n');
+  return `<div class="pgform"><label class="hint">Name <input id="pg-${k}-name" value="${v('name')}" placeholder="e.g. Dec 17-20 Offline program"></label>
+  <label class="hint">Course <input id="pg-${k}-course" value="${v('course')}" placeholder="Happiness Program"></label>
+  <div class="row"><label class="hint">Starts <input type="date" id="pg-${k}-start" value="${v('starts_on')}"></label><label class="hint">Ends <input type="date" id="pg-${k}-end" value="${v('ends_on')}"></label></div>
+  <div class="row"><label class="hint">Online or in person <select id="pg-${k}-format"><option value="online" ${p.format!=='offline'?'selected':''}>Online</option><option value="offline" ${p.format==='offline'?'selected':''}>In person</option></select></label>
+    <label class="hint">Donation ₹ <input id="pg-${k}-donation" inputmode="numeric" value="${v('donation')}" placeholder="3000"></label></div>
+  <label class="hint">Venue (in person) <input id="pg-${k}-venue" value="${v('venue')}" placeholder="e.g. Art of Living Centre, Indiranagar"></label>
+  <label class="hint">Batches, one per line (name: time) <textarea id="pg-${k}-batches" rows="2" placeholder="Morning: 6:30-8:30am&#10;Evening: 6:30-8:30pm">${esc(bt)}</textarea></label>
+  <label class="hint">Pitch: one or two lines callers and ads can use <textarea id="pg-${k}-pitch" rows="2" placeholder="What people get from it, in plain words. No health claims.">${v('pitch')}</textarea></label>
+  <label class="hint">Count WhatsApp chats that start on or after <input type="date" id="pg-${k}-from" value="${v('leads_from')}"></label>
+  <label class="hint">Meta ad account id <input id="pg-${k}-acct" value="${v('ad_account')}" placeholder="the number after act= in Ads Manager's address bar"></label>
+  ${p.id&&p.id===PROG?`<div class="hint">Meta campaigns for this program</div><div class="camps" id="pg-camps"><span class="hint">Loading campaigns…</span></div>`:p.id?'<div class="hint">To pick its Meta campaigns, switch to this program first.</div>':''}
   <div class="row"><button class="btn" onclick="saveProgram('${p.id||''}')">${p.id?'Save':'Add program'}</button>${p.id?`<span class="hint">${p.leads} leads</span>`:''}
   ${p.id?(p.id===CURRENT?'<span class="chip">Opens by default</span>':`<button class="btn ghost" onclick="saveProgram('${p.id}',true)">Open this one by default</button>`):''}</div></div>`}
+async function loadCamps(){const el=document.getElementById('pg-camps');if(!el)return;
+  const r=await fetch('/api/meta/campaigns').then(r=>r.json()).catch(()=>({campaigns:[],why:'Could not reach the app.'}));
+  if(!r.campaigns.length){el.innerHTML=`<span class="hint">${esc(r.why||'No campaigns in this ad account yet.')}</span>`;return}
+  const shared=(r.programs_on_account||[]).length>1;
+  el.innerHTML=(shared?`<span class="hint">This ad account is shared by ${r.programs_on_account.map(esc).join(', ')}. Tick this program's campaigns. ${r.rest&&r.rest.length?`Unticked campaigns count for ${r.rest.map(esc).join(' and ')}${r.rest.length>1?': tick them so each counts once':''}.`:''}</span>`:'<span class="hint">Only this program uses the ad account, so every campaign counts for it. Tick some only if you want to leave others out.</span>')+
+    r.campaigns.map(c=>`<label><input type="checkbox" class="pg-camp" value="${esc(c.id)}" ${c.mine?'checked':''}><span>${esc(c.name)} <small>${esc((c.effective_status||'').toLowerCase())}${c.program&&!c.mine?' · counts for '+esc(c.program):''}</small></span></label>`).join('')}
 function openPrograms(msg){
   drawer.dataset.id='';
   drawer.innerHTML=`<div class="row" style="justify-content:space-between"><h3>Programs</h3><button class="btn ghost" onclick="drawer.hidden=true">Close</button></div>
   <p class="hint">Each program has its own leads, calls and numbers. Pick one at the top left. <b>Fetch new leads</b> puts new WhatsApp chats into the program you're looking at, unless their ad card shows they tapped another program's ad.</p>
   <div class="out" id="pg-out">${esc(msg||'')}</div>
   ${PROGS.map(progForm).join('')}
-  <details><summary class="hint" style="cursor:pointer">+ Add a program</summary>${progForm({id:'',name:'',leads_from:new Date().toISOString().slice(0,10),starts_on:'',ad_account:''})}</details>`;
-  drawer.hidden=false}
+  <details><summary class="hint" style="cursor:pointer">+ Add a program</summary>${progForm({id:'',name:'',course:'Happiness Program',format:'online',batches:[{name:'Morning',time:''},{name:'Evening',time:''}],leads_from:new Date().toISOString().slice(0,10),starts_on:'',ad_account:''})}</details>`;
+  drawer.hidden=false;loadCamps()}
 async function saveProgram(id,makeCurrent){const k=id||'new',v=x=>document.getElementById(`pg-${k}-${x}`).value;
-  const r=await fetch('/api/programs',{method:'POST',body:JSON.stringify({id:id||null,name:v('name'),leads_from:v('from'),starts_on:v('start'),ad_account:v('acct'),make_current:!!makeCurrent||!id})}).then(r=>r.json());
+  const batches=v('batches').split('\n').map(l=>l.trim()).filter(Boolean).map(l=>{const i=l.indexOf(':');return i<0?{name:l,time:''}:{name:l.slice(0,i).trim(),time:l.slice(i+1).trim()}});
+  const body={id:id||null,name:v('name'),course:v('course'),starts_on:v('start'),ends_on:v('end'),format:v('format'),donation:v('donation'),venue:v('venue'),
+    batches,pitch:v('pitch'),leads_from:v('from'),ad_account:v('acct'),make_current:!!makeCurrent||!id};
+  const cb=document.querySelectorAll('.pg-camp');if(id&&id===PROG&&cb.length)body.campaigns=[...cb].filter(c=>c.checked).map(c=>c.value);
+  const r=await fetch('/api/programs',{method:'POST',body:JSON.stringify(body)}).then(r=>r.json());
   if(r.error){document.getElementById('pg-out').textContent=r.error;return}
   await loadPrograms();if(!id)setProg(r.program.id);openPrograms(id?(makeCurrent?`The app now opens on ${r.program.name}.`:'Saved.'):`Added ${r.program.name}. You're looking at it now.`)}
 async function openBring(from){const others=PROGS.filter(p=>p.id!==PROG);if(!others.length)return;
@@ -547,7 +590,7 @@ async function openLead(id,msg){
   <div><small class="hint">Notes, newest first</small>${l.call_remarks?`<ol class="notes">${l.call_remarks.split(/\s*-----\s*/).filter(x=>x.trim()).map(n=>`<li>${esc(n)}</li>`).join('')}</ol>`:'<div class="hint">No notes yet.</div>'}</div>
   <div class="edit"><small class="hint">Latest update (they called back, asked for a date…)</small>
     <textarea id="ed-note" placeholder="e.g. Called back, wants the Dec 13 evening batch"></textarea>
-    <div class="row"><span class="seg small">${['Morning','Evening'].map(b=>`<button id="ed-b-${b}" class="${l.batch===b?'on':''}" onclick="edBatch('${b}')">${b}</button>`).join('')}</span>
+    <div class="row"><span class="seg small">${BATCHES.map((b,i)=>`<button id="ed-b-${i}" class="${l.batch===b?'on':''}" onclick="edBatch(${i})">${esc(b)}</button>`).join('')}</span>
       <label class="hint">Next follow-up <input type="date" id="ed-next" value="${esc((l.next_action_at||'').slice(0,10))}"></label></div>
     <details><summary class="hint">Fix the name or earlier notes</summary>
       <label class="hint">Name <input id="ed-name" value="${esc(l.name||'')}"></label>
@@ -560,7 +603,7 @@ async function openLead(id,msg){
   ED_BATCH=l.batch||null;el.hidden=false;
 }
 let ED_BATCH=null;
-function edBatch(b){ED_BATCH=ED_BATCH===b?null:b;['Morning','Evening'].forEach(x=>document.getElementById('ed-b-'+x).classList.toggle('on',ED_BATCH===x))}
+function edBatch(i){const b=BATCHES[i];ED_BATCH=ED_BATCH===b?null:b;BATCHES.forEach((x,j)=>{const e=document.getElementById('ed-b-'+j);if(e)e.classList.toggle('on',ED_BATCH===x)})}
 async function saveEdit(id){
   const typed=document.getElementById('ed-note').value.trim();
   const r=await flushEdit(id,true);if(!r)return;
@@ -621,12 +664,12 @@ function row(l,follow){
     <div class="meta">Asked ${esc((l.inquiry_at||'').replace('T',' '))} · ${ago(l.inquiry_at)}${follow&&l.last_contact?` · last followed up <b>${dshort(l.last_contact)}</b>`:''}</div>
     ${l.past?`<div class="past">${esc(l.past)}</div>`:''}${l.ad_message?`<div class="q">“${esc(l.ad_message)}”</div>`:''}${prev}${l.say?`<div class="say">${esc(l.say)}</div>`:''}
     <textarea id="rm-${l.id}" placeholder="Call remarks, e.g. Will do - morning batch"></textarea>
-    <div class="row"><span class="seg small"><button id="b-${l.id}-Morning" onclick="pickBatch(${l.id},'Morning')">Morning</button><button id="b-${l.id}-Evening" onclick="pickBatch(${l.id},'Evening')">Evening</button></span></div>
+    <div class="row">${batchBtns(l.id)}</div>
     <div class="row">${vs.map(([v,t])=>`<button class="vb vb-${v}" onclick="save(${l.id},'${v}')">${t}</button>`).join('')}
       <button class="vb ghost" onclick="save(${l.id},'not_lead')">Not a lead</button></div>
     <div class="out" id="st-${l.id}"></div></article>`}
 const BATCH={};
-function pickBatch(id,b){BATCH[id]=BATCH[id]===b?null:b;['Morning','Evening'].forEach(x=>document.getElementById(`b-${id}-${x}`).classList.toggle('on',BATCH[id]===x))}
+function pickBatch(id,i){const b=BATCHES[i];BATCH[id]=BATCH[id]===b?null:b;BATCHES.forEach((x,j)=>{const e=document.getElementById(`b-${id}-${j}`);if(e)e.classList.toggle('on',BATCH[id]===x)})}
 // Their first WhatsApp message, grouped by the ad's preset questions.
 const TYPES=[['all','All'],['timings','Batch timings & dates','batch timings'],['callback','Call back','call back from a volunteer'],
   ['kriya','Sudarshan Kriya','sudarshan kriya'],['location','Location','program location'],['other','All others']];
@@ -651,7 +694,7 @@ function dnpCard(l,g){
       `<button class="vb vb-dnp" onclick="sgDnp(${l.id})">No pickup</button>`}<button class="vb ghost" onclick="pickedUp(${l.id})">Picked up</button></div>
     <div class="pick" id="pk-${l.id}" hidden>
       <textarea id="rm-${l.id}" placeholder="Call remarks, e.g. Okay - will confirm by tomorrow"></textarea>
-      <div class="row"><span class="seg small"><button id="b-${l.id}-Morning" onclick="pickBatch(${l.id},'Morning')">Morning</button><button id="b-${l.id}-Evening" onclick="pickBatch(${l.id},'Evening')">Evening</button></span></div>
+      <div class="row">${batchBtns(l.id)}</div>
       <div class="row">${[...VERDICTS.filter(v=>v[0]!=='dnp'),['registered','Registered']].map(([v,t])=>`<button class="vb vb-${v}" onclick="save(${l.id},'${v}')">${t}</button>`).join('')}
         <button class="vb ghost" onclick="autoGrade(${l.id})" title="The Grader reads your remarks and picks the colour">Grade from my remarks</button></div>
       <div class="out" id="st-${l.id}"></div></div></article>`}
@@ -692,7 +735,7 @@ function keepTyping(draw){
   draw();
   for(const [k,v] of Object.entries(notes)){const t=document.getElementById(k);if(t)t.value=v}
   open.forEach(k=>{const x=document.getElementById(k);if(x)x.hidden=false});
-  Object.entries(BATCH).forEach(([id,b])=>b&&['Morning','Evening'].forEach(x=>{const e=document.getElementById(`b-${id}-${x}`);if(e)e.classList.toggle('on',b===x)}));
+  Object.entries(BATCH).forEach(([id,b])=>b&&BATCHES.forEach((x,j)=>{const e=document.getElementById(`b-${id}-${j}`);if(e)e.classList.toggle('on',b===x)}));
   if(fid){const t=document.getElementById(fid);if(t){t.focus();try{t.setSelectionRange(...pos)}catch(e){}}}}
 function renderToday(){keepTyping(drawToday)}
 function drawToday(){
@@ -799,7 +842,7 @@ function drawCard(d,cb){const S=1080,c=document.createElement('canvas');c.width=
   const finish=()=>{const g=x.createLinearGradient(0,S*0.35,0,S);g.addColorStop(0,'rgba(20,14,40,0)');g.addColorStop(1,'rgba(20,14,40,.88)');x.fillStyle=g;x.fillRect(0,0,S,S);
     x.fillStyle='#fff';x.font='600 86px "Space Grotesk", sans-serif';let y=S-330;const hl=wrap(x,d.headline,S-140);y=S-210-hl.length*96;hl.forEach(l=>{x.fillText(l,70,y);y+=96});
     x.font='400 40px Inter, sans-serif';x.fillStyle='rgba(255,255,255,.88)';wrap(x,d.sub,S-140).slice(0,2).forEach(l=>{x.fillText(l,70,y+10);y+=52});
-    x.font='600 30px Inter, sans-serif';x.fillStyle='rgba(255,255,255,.75)';x.fillText('Happiness Program · Dec 3-6 · Live online',70,S-60);
+    x.font='600 30px Inter, sans-serif';x.fillStyle='rgba(255,255,255,.75)';x.fillText([FACTS.course||'Happiness Program',FACTS.dates,FACTS.where?FACTS.where[0].toUpperCase()+FACTS.where.slice(1):''].filter(Boolean).join(' · '),70,S-60);
     try{cb(c.toDataURL('image/png'))}catch(e){cb('')}};
   const base=()=>{const g=x.createLinearGradient(0,0,S,S);g.addColorStop(0,'#6e4fc0');g.addColorStop(1,'#d0711b');x.fillStyle=g;x.fillRect(0,0,S,S)};
   if(d.image){const im=new Image();im.onload=()=>{const r=Math.max(S/im.width,S/im.height),w=im.width*r,h=im.height*r;x.drawImage(im,(S-w)/2,(S-h)/2,w,h);finish()};im.onerror=()=>{base();finish()};im.src=d.image}else{base();finish()}}
@@ -969,7 +1012,7 @@ async function askChat(q){const inp=document.getElementById('chatq');q=(q||inp.v
   const log=document.getElementById('chatlog');log.insertAdjacentHTML('beforeend',`<div class="me">${esc(q)}</div><div class="ai wait">Thinking with your latest numbers…</div>`);log.scrollTop=log.scrollHeight;
   const r=await fetch('/api/chat',{method:'POST',body:JSON.stringify({q,history:CHAT})}).then(r=>r.json()).catch(()=>({answer:'The app is not running.'}));
   const w=log.querySelector('.ai.wait');w.classList.remove('wait');w.textContent=r.answer;CHAT.push({role:'aparna',text:q},{role:'analyst',text:r.answer});log.scrollTop=log.scrollHeight}
-whoAmI();loadPrograms().catch(()=>{}).then(()=>setView('today'));timer=setInterval(load,1500);
+loadPrograms().catch(()=>{}).then(()=>{whoAmI();setView('today')});timer=setInterval(load,1500);
 setInterval(()=>{if(VIEW==='today'&&!document.hidden)loadToday()},20000);  // see others' claims and calls
 </script>
 </body>

@@ -8,11 +8,16 @@ data/demo_run.json is a run on the anonymised sample leads that ships with the r
 import json, threading, time, datetime as dt
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from . import config, db, llm
+from . import config, db, llm, programs
 from .agents import insights, planner, ads_analyst, reviewer
 
 ROOT = Path(__file__).resolve().parent.parent
-LAST, DEMO = ROOT / "data" / "last_run.json", ROOT / "data" / "demo_run.json"
+DEMO = ROOT / "data" / "demo_run.json"
+
+def last_file():
+    """The program's latest real run (the first program keeps the original file name)."""
+    p = programs.active()
+    return ROOT / "data" / ("last_run.json" if p["db"] == "leads.db" else f"last_run-{p['id']}.json")
 AGENTS = {"conductor": "Conductor", "insights": "Lead Insights", "ads": "Ads Analyst",
           "planner": "Call Planner", "reviewer": "Reviewer"}
 PACE = float(config.get("SWARM_PACE", "0.6"))  # seconds between steps, so people can follow along
@@ -73,7 +78,18 @@ class Run:
         with self.lock:
             return self.agents.get(agent, {}).get("out")
 
-CURRENT = {"run": None}
+class _Runs(dict):
+    """CURRENT["run"]: the Diagnose run of the program on screen. Each program has its own."""
+    def _k(self):
+        return programs.active()["id"]
+    def __getitem__(self, k):
+        return dict.get(self, self._k()) if k == "run" else dict.__getitem__(self, k)
+    def __setitem__(self, k, v):
+        dict.__setitem__(self, self._k() if k == "run" else k, v)
+    def get(self, k, default=None):
+        return self[k] if k == "run" else dict.get(self, k, default)
+
+CURRENT = _Runs()
 
 def conduct(run, path=None):
     c = lambda line: (run.status("conductor", "working", line), time.sleep(PACE))
@@ -134,7 +150,8 @@ def start(path=None, demo=False):
     if cur and not cur.done and not cur.error:
         return {"started": False, "why": "A run is already going"}
     if demo:
-        src = LAST if LAST.exists() and config.get("DEMO_FROM", "last") == "last" else DEMO
+        last = last_file()
+        src = last if last.exists() and config.get("DEMO_FROM", "last") == "last" else DEMO
         if not src.exists():
             src = DEMO
         if not src.exists():
@@ -145,10 +162,12 @@ def start(path=None, demo=False):
         return {"started": True, "mode": "demo", "source": src.name}
     run = Run("live")
     CURRENT["run"] = run
+    last = last_file()
     def go():
+        programs.bind(path)  # agents in this thread work on the program Diagnose was pressed for
         try:
             conduct(run, path)
-            _save(run, LAST)
+            _save(run, last)
         except Exception as e:
             run.error = str(e)
             run.status("conductor", "warning", f"Run stopped: {str(e)[:160]}")
@@ -194,4 +213,4 @@ def ops_activity(path=None, seconds=20):
 def view(since=0):
     r = CURRENT["run"]
     return r.view(since) if r else {"idle": True, "llm": llm.backend(),
-                                    "has_last": LAST.exists(), "has_demo": DEMO.exists()}
+                                    "has_last": last_file().exists(), "has_demo": DEMO.exists()}

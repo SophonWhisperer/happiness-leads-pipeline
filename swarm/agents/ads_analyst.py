@@ -1,7 +1,7 @@
 """Ads Analyst agent: diagnoses each ad by cost per High Intent lead (not just cost per message) and turns the
 numbers into a few ranked changes with the steps to make them in Ads Manager. Read-only: it never
 changes a campaign. Numbers come from swarm/ads_analysis.py; Claude (if connected) ranks and explains."""
-from .. import config, llm, ads_analysis, meta_ads
+from .. import config, llm, ads_analysis, meta_ads, programs
 
 STEPS = {"budget": "Ads Manager → Campaigns → tick the campaign → Edit → Budget.",
          "creative": "Ads Manager → Ads → tick the ad → toggle it off, or Duplicate it and swap the image or text.",
@@ -46,7 +46,7 @@ def run(path=None, say=lambda *a: None, brief=None, phase="numbers", data=None):
                  for ad in a["ads"]]
         try:
             out = llm.ask_json(
-                "You are a Meta ads analyst for an Art of Living Happiness Program campaign in India. Ads send people to "
+                "You are a Meta ads analyst for an Art of Living campaign in India. The program: " + programs.facts(path)["summary"] + " Ads send people to "
                 "WhatsApp; a volunteer calls them and grades them High Intent (will register; purple in the data), Mid Intent (maybe; yellow in the data) or unqualified. Say High Intent / Mid Intent, never the colour names. "
                 "The goal is more registrations per rupee, so judge ads by cost per High Intent lead, not cost per message. "
                 "Only recommend; never claim to have changed anything. Use only the numbers given. "

@@ -44,7 +44,8 @@ def _key(dim, r):
         return "Night (10pm-6am)" if h >= 22 or h < 6 else "Morning (6am-12)" if h < 12 else "Afternoon (12-5pm)" if h < 17 else "Evening (5-10pm)"
     return (r.get(DIMS[dim]) or "?").replace("_", " ")
 
-def sync_extra(token, acct, since, until, path=None):
+def sync_extra(token, acct, since, until, path=None, camps=None):
+    """camps: this program's campaign ids when several programs share the ad account (None = whole account)."""
     init(path)
     rng = json.dumps({"since": since, "until": until})
     errors = {}
@@ -55,13 +56,15 @@ def sync_extra(token, acct, since, until, path=None):
             errors[name] = str(e)[:200]
             return []
     got = {dim: pull(dim, f"{meta_ads.API}/act_{acct}/insights",
-                     {"level": "ad", "time_range": rng, "filtering": meta_ads.EVERY_AD, "breakdowns": bd, "fields": "ad_id,spend,impressions,reach,clicks,actions"})
+                     {"level": "ad", "time_range": rng, "filtering": meta_ads.every_ad(camps), "breakdowns": bd, "fields": "ad_id,spend,impressions,reach,clicks,actions"})
            for dim, bd in DIMS.items()}
-    health = pull("health", f"{meta_ads.API}/act_{acct}/insights", {"level": "ad", "time_range": rng, "filtering": meta_ads.EVERY_AD, "fields":
+    health = pull("health", f"{meta_ads.API}/act_{acct}/insights", {"level": "ad", "time_range": rng, "filtering": meta_ads.every_ad(camps), "fields":
                   "ad_id,quality_ranking,engagement_rate_ranking,conversion_rate_ranking,cpm,ctr,inline_link_clicks,video_play_actions,"
                   "video_p25_watched_actions,video_p50_watched_actions,video_p75_watched_actions,video_p100_watched_actions,video_thruplay_watched_actions"})
     sets = pull("adsets", f"{meta_ads.API}/act_{acct}/adsets",
-                {"fields": "id,name,effective_status,daily_budget,optimization_goal,bid_strategy,learning_stage_info,targeting"})
+                {"fields": "id,name,effective_status,daily_budget,optimization_goal,bid_strategy,learning_stage_info,targeting,campaign_id"})
+    if camps is not None:
+        sets = [s for s in sets if s.get("campaign_id") in camps]
     acts = pull("activities", f"{meta_ads.API}/act_{acct}/activities",
                 {"since": since, "fields": "event_type,event_time,object_name,extra_data"})
     with db.conn(path) as c:
@@ -95,9 +98,12 @@ def sync_extra(token, acct, since, until, path=None):
             last = c.execute("select new from budget_history where adset=? order by day desc limit 1", (s["name"],)).fetchone()
             if b and (not last or last["new"] != b):  # our own record, in case the activity log isn't readable
                 c.execute("insert or replace into budget_history values(?,?,?,?,'seen')", (s["name"], today, last["new"] if last else None, b))
+        mine = {s["name"] for s in sets}
         for a in acts:
             if "budget" not in (a.get("event_type") or ""):
                 continue
+            if camps is not None and a.get("object_name") not in mine:
+                continue  # another program's ad set
             nums = [int(n) for n in re.findall(r'"(?:old|new)_value"\s*:\s*"?(\d+)', a.get("extra_data") or "")]
             old = re.search(r'"old_value"\s*:\s*"?(\d+)', a.get("extra_data") or "")
             new = re.search(r'"new_value"\s*:\s*"?(\d+)', a.get("extra_data") or "")

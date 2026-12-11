@@ -9,12 +9,15 @@ Everything here drafts or reads. Nothing changes a campaign.
 """
 import json, re, threading, time, uuid, datetime as dt
 from pathlib import Path
-from . import db, llm
+from . import db, llm, programs
 from .agents import insights
 from .agents.reviewer import CLAIMS
 
 ROOT = Path(__file__).resolve().parent.parent
-DRAFTS = ROOT / "data" / "creative_drafts.json"
+def drafts_file():
+    """Approved creative drafts, kept per program (the first program keeps the original file name)."""
+    p = programs.active()
+    return ROOT / "data" / ("creative_drafts.json" if p["db"] == "leads.db" else f"creative_drafts-{p['id']}.json")
 JOBS = {}
 PACE = 0.7  # seconds between visible steps, so the panel reads like an agent at work
 CHECK_DAYS = 3
@@ -57,7 +60,7 @@ def actions_for(recs, ads):
                 steps(f"Pause {q(ad)}", f"{AM} → Ads → find {q(ad)} → switch the toggle off. It gets under 10% of your spend, "
                       "so fixing it isn't worth it; the budget moves to your stronger ads.")
             elif "lead" in p:
-                steps("Edit the ad text", f"{AM} → Ads → open {q(ad)} → Edit → Primary text → add: “Live online, Dec 3-6. ₹3,000 donation.” → Publish. "
+                steps("Edit the ad text", f"{AM} → Ads → open {q(ad)} → Edit → Primary text → add: “{ad_line()}” → Publish. "
                       "The chats are cheap but the wrong people: saying the donation up front filters them before they message.")
             elif "quality" in p or "tiring" in p:
                 creative("Generate a new creative", ad)
@@ -70,7 +73,7 @@ def actions_for(recs, ads):
             steps("Re-cut the first 3 seconds", f"{AM} → Ads → Duplicate the ad → replace the video with a cut that opens on its strongest moment.")
         elif "unqualified" in t or "donation" in t:
             who = ", ".join(q(n) for n in named) or "each ad"
-            steps("Edit the ad text", f"{AM} → Ads → open {who} → Edit → Primary text → add: “Live online, Dec 3-6. ₹3,000 donation.” → Publish. "
+            steps("Edit the ad text", f"{AM} → Ads → open {who} → Edit → Primary text → add: “{ad_line()}” → Publish. "
                   "Editing text can briefly restart learning; do it once, for all ads together.")
         elif r["kind"] == "ops":
             acts.append({"do": "calls", "label": "Open today's call list", "agent": "CP"})
@@ -91,22 +94,38 @@ def actions_for(recs, ads):
 # ---------- drafts store ----------
 def _load():
     try:
-        return json.loads(DRAFTS.read_text())
+        return json.loads(drafts_file().read_text())
     except Exception:
         return []
 
 def _save(items):
-    DRAFTS.parent.mkdir(parents=True, exist_ok=True)
-    DRAFTS.write_text(json.dumps(items, ensure_ascii=False, indent=1))
+    f = drafts_file()
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps(items, ensure_ascii=False, indent=1))
 
 # ---------- the Creative agent ----------
-FALLBACK = {
-    "Unsure about online format": ("Live, from home", "4 evenings. Live with a teacher.", "Cameras on, from your own home, Dec 3-6.", "live from home"),
-    "Price / donation": ("Clear on price", "₹3,000 donation. 4 days.", "Dec 3-6, online, morning or evening batch.", "Dec 3-6 batch"),
-    "Timing / schedule": ("Fits after work", "2 hours. After office.", "Evening batch, Dec 3-6, live online.", "evening batch"),
-    "Wants a later date": ("Seat for later", "Can't make Dec 3-6?", "Tell us and we'll hold a seat in the next batch.", "next batch dates"),
-    "Needs to ask family": ("Bring someone along", "Do it together.", "Join with family, Dec 3-6, live online.", "family"),
-}
+def ad_line():
+    """The line to add to an ad so people know what they're signing up for, from the program's own details."""
+    f = programs.facts()
+    return " ".join(x for x in [f"{f['where'][0].upper() + f['where'][1:]}" + (f", {f['dates']}." if f["dates"] else "."),
+                                f"{f['donation_text']}." if f["donation_text"] else ""] if x)
+
+def fallback():
+    """Plain concept templates when Claude isn't reachable, built from the program's details."""
+    f = programs.facts()
+    d = f["dates"] or "the next batch"
+    span = f"{f['days']} days" if f["days"] else "A few days"
+    fmt = ("Live, from home", f"{span}. Live with a teacher.", f"Cameras on, from your own home, {d}.", "live from home") \
+        if f["format"] == "online" else ("Come in person", f"{span}. With a teacher, in a small group.",
+                                         f"{d}" + (f" at {f['venue']}" if f["venue"] else "") + ".", "in person")
+    first = (f["batch_names"] or ["Evening"])[-1]
+    return {
+        "Unsure about the format": fmt,
+        "Price / donation": ("Clear on price", f"{f['donation_text'] or 'Small donation'}. {span}.", f"{d}, {f['where']}, {f['batch_text'] or 'pick your batch'}.", f"{d} batch"),
+        "Timing / schedule": ("Fits after work", "2 hours a day.", f"{first} batch, {d}, {f['where']}.", f"{first.lower()} batch"),
+        "Wants a later date": ("Seat for later", f"Can't make {d}?", "Tell us and we'll hold a seat in the next batch.", "next batch dates"),
+        "Needs to ask family": ("Bring someone along", "Do it together.", f"Join with family, {d}, {f['where']}.", "family"),
+    }
 
 def _concepts(target, best, worries, mode, say):
     """Three ad concepts. Claude writes them when it's reachable; plain templates otherwise."""
@@ -114,8 +133,8 @@ def _concepts(target, best, worries, mode, say):
         say("Asking Claude to write 3 concepts")
         try:
             out = llm.ask_json(
-                "You write Meta ad concepts for an Art of Living Happiness Program in India: online, live with a teacher, "
-                "Dec 3-6, morning or evening batch, Rs 3000 donation. Ads open a WhatsApp chat. Never make health claims "
+                "You write Meta ad concepts for this Art of Living program in India: " + programs.facts()["summary"] +
+                " Ads open a WhatsApp chat. Never make health claims "
                 "(no cure, heal, treat, anxiety, depression, guarantees). Never invent numbers or testimonials. Plain, warm words.",
                 f"Mode: {'3 variations of the best ad' if mode == 'variations' else 'replace a tiring ad'}.\n"
                 f"Ad to {'vary' if mode == 'variations' else 'replace'}: {json.dumps(target, ensure_ascii=False)}\n"
@@ -130,7 +149,7 @@ def _concepts(target, best, worries, mode, say):
                 return cs, True
         except Exception as e:
             say(f"Claude unavailable, using plain templates ({str(e)[:60]})")
-    cs = []
+    cs, FALLBACK = [], fallback()
     for w in worries + list(FALLBACK):
         if w in FALLBACK and len(cs) < (2 if mode != "variations" else 3) and FALLBACK[w][0] not in [c["name"] for c in cs]:
             n, h, s, o = FALLBACK[w]
@@ -138,16 +157,16 @@ def _concepts(target, best, worries, mode, say):
                        "primary_text": f"{h} {s} Message us on WhatsApp to pick your batch."})
     if mode != "variations" and best:
         cs.append({"name": f"{best['name']}, new look", "answers": "A variation of your best ad", "headline": best.get("title") or "4 days that change your week",
-                   "sub": "Live online with a teacher, Dec 3-6.", "opening": "new look",
-                   "primary_text": (best.get("body") or "")[:200] or "Live online with a teacher, Dec 3-6. ₹3,000 donation."})
+                   "sub": ad_line(), "opening": "new look",
+                   "primary_text": (best.get("body") or "")[:200] or ad_line()})
     return cs[:3], False
 
 def _image_for(name):
-    from .meta_ads import LOCAL_CREATIVES
-    f = LOCAL_CREATIVES.get(_norm(name))
-    return f"/creatives/{f}" if f and (ROOT / "data" / "creatives" / f).exists() else None
+    from .meta_ads import local_image
+    return local_image(name)
 
 def _run(job, path):
+    programs.bind(path)  # this thread works on the program the job was started from
     say = lambda text, ok=None: (job["log"].append({"t": round(time.time() - job["t0"], 1), "text": text, "ok": ok}), time.sleep(PACE))
     try:
         from . import ads_analysis
@@ -161,7 +180,7 @@ def _run(job, path):
             say(f"Best ad: “{best['name']}”, {best.get('exact_purple', best['purple'])} High Intent at ₹{best['cost_per_purple'] or '–'} each")
         say("Reading what leads worry about on calls")
         c = insights.counts(path)
-        worries = [k for k, _ in c["worries"][:3]] or ["Unsure about online format", "Price / donation"]
+        worries = [k for k, _ in c["worries"][:3]] or ["Unsure about the format", "Price / donation"]
         say("Top worries: " + ", ".join(w.lower() for w in worries))
         keep = lambda x: {k: x.get(k) for k in ("name", "title", "body", "cost_per_purple", "exact_purple", "exact")} if x else None
         cs, used = _concepts(keep(target), keep(best), worries, job["do"], lambda t: say(t))
@@ -183,8 +202,10 @@ def _run(job, path):
             if d["name"] in bad:
                 d["flag"] = "Possible health claim: reword before using"
         say("Reviewer: " + ("no health claims" if not bad else f"health claim in {', '.join(bad)}, flagged"), ok=not bad)
-        price = any("3,000" in (d.get("headline", "") + d.get("sub", "") + d.get("primary_text", "")) or "3000" in d.get("primary_text", "") for d in drafts)
-        say("Reviewer: the ₹3,000 donation is " + ("stated" if price else "not stated in any draft; add it to the primary text"), ok=price)
+        don = programs.facts().get("donation")
+        if don:
+            price = any(f"{don:,}" in t or str(don) in t for t in (d.get("headline", "") + d.get("sub", "") + d.get("primary_text", "") for d in drafts))
+            say(f"Reviewer: the ₹{don:,} donation is " + ("stated" if price else "not stated in any draft; add it to the primary text"), ok=price)
         job["drafts"] = drafts
         job["status"] = "done"
         job["log"].append({"t": round(time.time() - job["t0"], 1), "text": "Drafts ready for you to approve", "ok": True})

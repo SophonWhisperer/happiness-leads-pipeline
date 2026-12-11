@@ -3,7 +3,7 @@ High Intent leads, unqualified leads and the worries people raise on calls. Coun
 Claude (if connected) only turns the counts into a short brief in Aparna's words."""
 import re
 from collections import Counter, defaultdict
-from .. import db, llm
+from .. import db, llm, programs
 from ..ads_analysis import bucket
 
 UNQUAL = [("Messaged by mistake", r"mistake|how it got clicked|doesn't remember clicking"),
@@ -13,9 +13,9 @@ UNQUAL = [("Messaged by mistake", r"mistake|how it got clicked|doesn't remember 
           ("Already did the program", r"repeater|done the (program|course)|has done|already done"),
           ("Wants in person or another program", r"in person|hyderabad|pune|bangalore|yltp|teacher training|sirsa"),
           ("Hung up or not keen", r"not interested|uninterested|doesn't want|not keen|didn't seem keen|cut the call|disconnect|busy|call back|call after")]
-WORRIES = [("Price / donation", r"3000|donation|fee|price|money|cost|expensive|afford"),
+WORRIES = [("Price / donation", r"\b\d{1,2},?\d00\b|donation|fee|price|money|cost|expensive|afford"),
            ("Timing clashes with work", r"timing|time|office|job|work|busy|shift"),
-           ("Unsure about online format", r"online|zoom|in person|offline|centre|center"),
+           ("Unsure about the format", r"online|zoom|in person|offline|centre|center|venue|far|travel"),
            ("Wants a later date", r"next batch|later|january|jan\b|next month|other date|december end"),
            ("Needs to ask family", r"husband|wife|family|parents|ask (my|her|his)|discuss")]
 
@@ -81,7 +81,7 @@ def rule_brief(c):
     if c["total"]:
         pats.append(f"{dnp} of {c['total']} leads ({round(100 * dnp / c['total'])}%) never picked up.")
     return {"patterns": pats[:4], "worries": [k for k, _ in c["worries"][:3]],
-            "for_ads": ["Mention the ₹3,000 donation in the ad so free-program seekers filter themselves out."] if any(
+            "for_ads": [f"Mention the {programs.facts()['donation_text'] or 'donation'} in the ad so free-program seekers filter themselves out."] if any(
                 k == "Wanted a free program" for k, _ in c["unqualified_why"]) or any(k.startswith("Price") for k, _ in c["worries"]) else []}
 
 def run(path=None, say=lambda *a: None):
@@ -96,8 +96,8 @@ def run(path=None, say=lambda *a: None):
                  if l["call_remarks"] and bucket(l) != "not_called"][:120]
         try:
             out = llm.ask_json(
-                "You analyse call notes for an Art of Living Happiness Program sales team in India (WhatsApp ads, "
-                "Rs 3000 donation, online, morning or evening batch). Be specific and use the numbers given. Never invent numbers.",
+                "You analyse call notes for an Art of Living sales team in India (WhatsApp ads). The program: "
+                + programs.facts(path)["summary"] + " Be specific and use the numbers given. Never invent numbers.",
                 "Counts:\n" + str({k: v for k, v in c.items() if k != "_leads"}) + "\n\nLatest note per lead:\n" + "\n".join(notes) +
                 "\n\nReturn {\"patterns\": [3-4 one-sentence findings with numbers], \"worries\": [top 3 worries people raise, short], "
                 "\"for_ads\": [1-2 concrete ad copy or targeting changes these notes suggest]}", max_tokens=800)

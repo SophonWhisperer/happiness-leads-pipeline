@@ -9,7 +9,9 @@ from collections import defaultdict
 from pathlib import Path
 from . import config, db, meta_ads, meta_insights, programs
 
-DONATION = float(config.get("DONATION", "3000"))
+def donation(path=None):
+    """This program's donation per registration (Programs panel); 0 when it isn't set, so ROI shows blank."""
+    return float(programs.facts(path).get("donation") or 0)
 
 def bucket(lead):
     if lead["state"] == "registered":
@@ -118,6 +120,7 @@ def match_ads(path=None):
 
 def analyse(path=None, today=None):
     today = today or dt.date.today().isoformat()
+    DONATION = donation(path)
     db.init(path)
     meta_ads.init(path)
     match_ads(path)
@@ -191,7 +194,7 @@ def analyse(path=None, today=None):
                "quality": round(100 * purple / reached) if reached >= 1 else None,
                "cost_per_lead": round(s["spend"] / s["leads"]) if s["leads"] >= 0.5 else None,
                "cost_per_purple": round(s["spend"] / purple) if purple >= 0.5 else None,
-               "roi": round(100 * (s["registered"] * DONATION - s["spend"]) / s["spend"]) if s["spend"] else None}
+               "roi": round(100 * (s["registered"] * DONATION - s["spend"]) / s["spend"]) if s["spend"] and DONATION else None}
         out.append(row)
         for k in ("spend", "leads", "conversations", "impressions", "clicks", "dnp", "not_called", "unqualified"):
             total[k] += s[k]
@@ -210,7 +213,7 @@ def analyse(path=None, today=None):
                "cost_per_lead": round(sp / total["leads"]) if total["leads"] else None,
                "cost_per_purple": round(sp / total["purple"]) if total["purple"] else None,
                "revenue": round(total["registered"] * DONATION),
-               "roi": round(100 * (total["registered"] * DONATION - sp) / sp) if sp else None,
+               "roi": round(100 * (total["registered"] * DONATION - sp) / sp) if sp and DONATION else None,
                "unattributed": unattributed, "direct": direct, "sample": sample, "donation": DONATION,
                "attribution": "direct" if leads and direct >= 0.6 * len(leads) else "estimated",
                "total_leads": len(leads)}
@@ -355,7 +358,8 @@ def recommend(ads, summary, days, daily, leads, today, audience=(), info=None, p
         if called >= 4 and a["unqualified"] / called > 0.55:
             unq.append(f"“{a['name']}” {round(100 * a['unqualified'] / called)}%")
     if unq:  # one suggestion for all of them: it's the same fix
-        add("creative", "Say “₹3,000 donation” in the ad text" if len(unq) > 1 else f"{unq[0].rsplit(' ', 1)[0]} draws many unqualified leads",
+        don = programs.facts(path)["donation_text"] or "donation"
+        add("creative", f"Say “{don}” in the ad text" if len(unq) > 1 else f"{unq[0].rsplit(' ', 1)[0]} draws many unqualified leads",
             f"Share of reached leads that were unqualified: {', '.join(unq)}. Many expected a free program; stating the donation filters them out before they message.", 3)
 
     # 5b. Meta's own delivery: a cheap creative starved of budget, the budget not being spent, weak audiences.
