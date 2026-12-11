@@ -33,6 +33,7 @@ COLUMNS = [  # board columns, left to right, in Aparna's words
     ("Follow-up", ["follow_up"]),
     ("Registered", ["registered"]),
     ("Closed", ["closed", "spam", "duplicate"]),
+    ("Not a lead", ["not_lead"]),  # friends, wrong numbers: hidden by default, out of every count
 ]
 
 def meta_spend_until(day, path=None):
@@ -74,6 +75,8 @@ def board(which):
         spend, daily = 0, {}  # a newer program shows no spend until its Meta ad account is pulled
     else:
         spend, daily = budget_until(day)  # the first program's budget sheet
+    cols = [{"title": t, "leads": [l for l in leads if l["state"] in s]} for t, s in COLUMNS]
+    leads = [l for l in leads if l["state"] != db.NOT_LEAD]  # not leads don't count anywhere
     purple = sum(1 for l in leads if l["verdict"] == "purple" or l["state"] == "registered")
     reg = sum(1 for l in leads if l["state"] == "registered")
     called = sum(1 for l in leads if l["state"] not in ("new", "screened", "ready_to_call", "duplicate"))
@@ -83,7 +86,6 @@ def board(which):
             ds = sorted(d for d, _ in suggest.tries(l["call_remarks"], yr) if d)
             l["dnp_day"] = ds[0].isoformat() if ds else (l["inquiry_at"] or "")[:10]
             l["dnp_last"] = ds[-1].isoformat() if ds else None
-    cols = [{"title": t, "leads": [l for l in leads if l["state"] in s]} for t, s in COLUMNS]
     for c in cols:
         if c["title"] == "Did not pick":
             c["leads"].sort(key=lambda l: l["inquiry_at"] or "")  # when they first messaged
@@ -197,10 +199,14 @@ def fetch_whatsapp():
         found = wa_desktop.new_inquiries(_since(here), config.get("WA_STORE"), floor=_floor())
     except wa_desktop.FetchError as e:
         return {"error": str(e)}
-    added, known, named, returning, elsewhere = [], 0, 0, 0, {}
+    added, known, named, returning, elsewhere, skipped = [], 0, 0, 0, {}, 0
+    skip = programs.not_leads()
     for f in found:
         if not f["phone"]:
             f["phone"] = "lid:" + f["lid"].split("@")[0]
+        if db.norm_phone(f["phone"]) in skip:
+            skipped += 1  # marked "Not a lead" in some program
+            continue
         target = program_for_ad(f.get("ad_ref"), here)
         with programs.using(target["id"]):
             with db.conn() as c:
@@ -229,7 +235,7 @@ def fetch_whatsapp():
             else:
                 elsewhere[target["name"]] = elsewhere.get(target["name"], 0) + 1
     return {"added": added, "already_known": known, "named": named, "checked": len(found),
-            "returning": returning, "elsewhere": elsewhere, "program": here["name"]}
+            "returning": returning, "elsewhere": elsewhere, "program": here["name"], "not_leads": skipped}
 
 CARDS = {}
 
@@ -310,13 +316,11 @@ def record_call(lid, remarks, verdict, batch=None, who=None):
         db.move(lid, "registered", me, {"remarks": note}, call_remarks=merged, verdict="purple")
         return {"state": "registered"}
     if verdict == "not_lead":
-        if lead["state"] in ("new", "needs_review"):
-            db.move(lid, "spam", me, {"why": "not a lead"}, call_remarks=merged)
-        else:
-            with db.conn() as c:
-                c.execute("update leads set state='closed', call_remarks=? where id=?", (merged, lid))
-                db.log(c, lid, me, lead["state"], "closed", {"why": "not a lead"})
-        return {"state": "closed"}
+        with db.conn() as c:
+            c.execute("update leads set state='not_lead', next_action_at=null, call_remarks=? where id=?", (merged, lid))
+            db.log(c, lid, me, lead["state"], "not_lead", {"why": "not a lead"})
+        programs.set_not_lead(lead["phone"], True)
+        return {"state": "not_lead"}
     if lead["state"] in ("new", "needs_review"):
         db.move(lid, "screened", me)
     if db.get(lid)["state"] == "screened":
@@ -342,7 +346,7 @@ def record_call(lid, remarks, verdict, batch=None, who=None):
 # Moving a card by hand: the column she drops it in, mapped to a state. This is her override of the
 # state machine, so it skips TRANSITIONS but is written to the events log like every other change.
 MOVE_TO = {"New": "new", "To call": "ready_to_call", "Did not pick": "dnp", "Graded": None,
-           "Follow-up": "follow_up", "Registered": "registered", "Closed": "closed"}
+           "Follow-up": "follow_up", "Registered": "registered", "Closed": "closed", "Not a lead": "not_lead"}
 GRADES = ("purple", "yellow", "blue", "low")
 
 def _at10(days):
@@ -367,6 +371,8 @@ def override(which, lid, verdict, who=None):
         c.execute("update leads set human_verdict=?, verdict=?, state=?, next_action_at=?, updated_at=? where id=?",
                   (verdict, verdict, to, nxt, db.now(), lid))
         db.log(c, lid, f"{who or 'you'} (override)", cur["state"], to, {"verdict": {"from": cur["verdict"], "to": verdict}})
+    if which == "live" and cur["state"] == db.NOT_LEAD and to != db.NOT_LEAD:
+        programs.set_not_lead(db.get(lid)["phone"], False)  # graded, so it's a lead after all
     return {"ok": True, "state": to}
 
 def move_lead(which, lid, column, follow_on=None, who=None):
@@ -389,6 +395,8 @@ def move_lead(which, lid, column, follow_on=None, who=None):
         c.execute("update leads set state=?, next_action_at=?, verdict=?, updated_at=? where id=?",
                   (to, nxt, verdict, db.now(), lid))
         db.log(c, lid, f"{who or 'you'} (moved)", l["state"], to, {"column": column, **({"next": nxt[:10]} if nxt and to == "follow_up" else {})})
+    if which == "live" and (to == db.NOT_LEAD) != (l["state"] == db.NOT_LEAD):
+        programs.set_not_lead(l["phone"], to == db.NOT_LEAD)  # Fetch skips it in every program, or stops skipping it
     return {"state": to}
 
 def picked_up_note(lead, note):
@@ -454,7 +462,7 @@ def bring_over_list(src_id):
     with db.conn(src["path"]) as c:
         rows = [dict(r) for r in c.execute(
             "select id,name,phone,state,verdict,call_remarks,inquiry_at from leads where verdict in (?,?,?)"
-            " and state not in ('registered','closed','spam','duplicate')"
+            " and state not in ('registered','closed','spam','duplicate','not_lead')"
             " order by case verdict when 'blue' then 0 when 'purple' then 1 else 2 end, inquiry_at desc", WARM)]
     with db.conn(here["path"]) as c:
         have = {r[0] for r in c.execute("select phone from leads")}

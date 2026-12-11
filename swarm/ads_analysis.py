@@ -127,7 +127,7 @@ def analyse(path=None, today=None):
     with db.conn(path) as c:
         ads = {r["ad_id"]: dict(r) for r in c.execute("select * from ads")}
         daily = [dict(r) for r in c.execute("select * from ad_daily order by day")]
-        leads = [dict(r) for r in c.execute("select id,state,verdict,inquiry_at,next_action_at,attempts,ad_id from leads")]
+        leads = [dict(r) for r in c.execute("select id,state,verdict,inquiry_at,next_action_at,attempts,ad_id from leads where state<>'not_lead'")]
         aud = [dict(r) for r in c.execute("select age, gender, sum(spend) spend, sum(impressions) impressions, sum(conversations) conversations"
                                           " from ad_audience group by age, gender")]
         budget = sum(r[0] for r in c.execute("select daily_budget from ad_budget")) or None

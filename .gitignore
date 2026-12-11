@@ -12,6 +12,7 @@ data/*.csv
 data/creative_drafts.json
 data/programs.json
 data/people.json
+data/not_leads.json
 data/last_run-*.json
 data/creative_drafts-*.json
 data/meta_campaigns_*.json

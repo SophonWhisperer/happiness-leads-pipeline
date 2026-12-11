@@ -107,6 +107,8 @@ label.btn{cursor:pointer}
 .sortbtn{font:500 11px var(--body);color:var(--accent);background:none;border:1px solid var(--line);border-radius:999px;padding:1px 8px;margin-left:6px;cursor:pointer}
 .col h2 .sortbtn{margin-left:auto;margin-right:6px}
 .card .dday{font-size:11px;color:var(--muted)}
+.card .nlx{float:right;color:var(--muted);font-weight:400;padding:0 4px;border-radius:4px}.card .nlx:hover{background:var(--line);color:var(--ink,#222)}
+.col.nl{opacity:.75}
 .sgday{font:600 12px var(--display);color:var(--muted);text-transform:uppercase;letter-spacing:.04em;padding:10px 4px 2px}
 .drawer .notes{margin:4px 0 0;padding-left:18px;display:grid;gap:4px}
 .drawer .notes li:first-child{font-weight:600}
@@ -540,15 +542,15 @@ async function load(){
   let q=(document.getElementById('q').value||'').trim().toLowerCase(); const qd=q.replace(/\D/g,''); if(qd&&qd.length<3)q='';
   const hit=l=>!q||(qd.length>=3&&(l.phone||'').replace(/\D/g,'').includes(qd.replace(/^91(?=\d{10}$)/,'')))||(!qd&&(l.name||'').toLowerCase().includes(q));
   if(q)r.columns=r.columns.map(c=>({...c,leads:c.leads.filter(hit)}));
-  colourSeg('colSegB',r.columns.flatMap(c=>c.leads));
+  colourSeg('colSegB',r.columns.filter(c=>c.title!=='Not a lead').flatMap(c=>c.leads));
   if(CF!=='all')r.columns=r.columns.map(c=>({...c,leads:c.leads.filter(cmatch)}));
   const nHits=r.columns.reduce((a,c)=>a+c.leads.length,0);
   document.getElementById('qOut').textContent=q||CF!=='all'?(nHits?`${nHits} match${nHits===1?'':'es'}`:'No lead with that number'):'';
   if(DRAG)return;
   r.columns.forEach(c=>{if(c.title==='Did not pick'&&DNP_SORT==='new')c.leads.reverse()});
-  const html=r.columns.map(c=>`<section class="col" data-col="${esc(c.title)}" ondragover="dragOver(event)" ondragleave="this.classList.remove('drop')" ondrop="dropOn(event,this)"><h2>${c.title}${c.title==='Did not pick'?`<button class="sortbtn" onclick="flipDnp()" title="Sort by when they first messaged">${DNP_SORT==='old'?'Oldest first ↑':'Newest first ↓'}</button>`:''}<span>${c.leads.length}</span></h2>${
+  const html=r.columns.map(c=>c.title==='Not a lead'&&!SHOW_NL?`<section class="col nl" data-col="Not a lead" ondragover="dragOver(event)" ondragleave="this.classList.remove('drop')" ondrop="dropOn(event,this)"><h2>Not a lead<span>${c.leads.length}</span></h2><div class="empty">Friends and wrong numbers. They don't count anywhere.${c.leads.length?`<br><button class="btn ghost" onclick="SHOW_NL=true;load()">Show</button>`:''}</div></section>`:`<section class="col" data-col="${esc(c.title)}" ondragover="dragOver(event)" ondragleave="this.classList.remove('drop')" ondrop="dropOn(event,this)"><h2>${c.title}${c.title==='Not a lead'?`<button class="sortbtn" onclick="SHOW_NL=false;load()">Hide</button>`:''}${c.title==='Did not pick'?`<button class="sortbtn" onclick="flipDnp()" title="Sort by when they first messaged">${DNP_SORT==='old'?'Oldest first ↑':'Newest first ↓'}</button>`:''}<span>${c.leads.length}</span></h2>${
     c.leads.length?c.leads.slice(0,60).map(l=>`<button class="card v-${vkey(l)}" draggable="true" ondragstart="DRAG=${l.id};event.dataTransfer.setData('text/plain','${l.id}')" ondragend="DRAG=null" onclick="openLead(${l.id})">
-      <span class="n">${esc(l.name||'+91 '+l.phone)}</span>${l.dnp_day?`<span class="dday">${l.inquiry_at?`Messaged ${dshort(l.inquiry_at.slice(0,10))} · `:''}First missed ${dshort(l.dnp_day)}${l.dnp_last&&l.dnp_last!==l.dnp_day?` · last tried ${dshort(l.dnp_last)}`:''}</span>`:''}
+      <span class="n">${c.title==='New'?`<span class="nlx" title="Not a lead (friend, wrong number)" onclick="event.stopPropagation();moveTo(${l.id},'Not a lead')">×</span>`:''}${esc(l.name||'+91 '+l.phone)}</span>${l.dnp_day?`<span class="dday">${l.inquiry_at?`Messaged ${dshort(l.inquiry_at.slice(0,10))} · `:''}First missed ${dshort(l.dnp_day)}${l.dnp_last&&l.dnp_last!==l.dnp_day?` · last tried ${dshort(l.dnp_last)}`:''}</span>`:''}
       <span>${chip(vkey(l))} ${l.batch?`<span class="chip">${esc(l.batch)}</span>`:''} ${l.claimed_by?`<span class="chip who">${esc(l.claimed_by)}</span>`:''}${l.past?'<span class="chip" title="Asked about an earlier program">Asked before</span>':''}</span>
       <span class="r">${esc(l.call_remarks||l.ad_message||'')}</span></button>`).join('')+(c.leads.length>60?`<div class="empty">+${c.leads.length-60} more</div>`:''):'<div class="empty">None</div>'}</section>`).join('');
   // Only redraw when something changed, and keep each column's scroll position when it does.
@@ -558,10 +560,10 @@ async function load(){
   document.getElementById('feed').innerHTML=r.recent.map(e=>`<div><time>${e.at.slice(11,16)}</time><span><span class="agent">${AGENT[e.agent]||esc(e.agent)}</span> · ${esc(e.name||'lead '+e.lead_id)}: ${e.from_state?esc(e.from_state)+' → ':''}${esc(e.to_state)}</span></div>`).join('');
 }
 const COLS=['New','To call','Did not pick','Graded','Follow-up','Registered','Closed'];
-let DRAG=null;
+let DRAG=null,SHOW_NL=false;
 function dragOver(e){e.preventDefault();e.currentTarget.classList.add('drop')}
 async function dropOn(e,col){e.preventDefault();col.classList.remove('drop');const id=+e.dataTransfer.getData('text/plain');DRAG=null;if(id)await moveTo(id,col.dataset.col)}
-function colOf(l){const s=l.state;return s==='registered'?'Registered':['closed','spam','duplicate'].includes(s)?'Closed':s==='follow_up'?'Follow-up':s==='dnp'?'Did not pick':
+function colOf(l){const s=l.state;return s==='not_lead'?'Not a lead':s==='registered'?'Registered':['closed','spam','duplicate'].includes(s)?'Closed':s==='follow_up'?'Follow-up':s==='dnp'?'Did not pick':
   ['ready_to_call','calling'].includes(s)?'To call':['new','screened','needs_review'].includes(s)?'New':'Graded'}
 // Anything typed in the panel is saved before a colour or move button acts, so no note is lost.
 // grade=true only from "Save update": a note on a DNP card that isn't another no-pickup is graded and the
@@ -597,6 +599,7 @@ async function openLead(id,msg){
     <div class="row"><button class="btn" onclick="saveEdit(${l.id})">Save update</button><span class="out" id="ed-out">${esc(msg||'')}</span></div></div>
   <div><small class="hint">Change grade</small><div class="row">${['purple','yellow','blue','low','spam'].map(v=>`<button class="btn ghost ${l.verdict===v?'on':''}" onclick="override(${l.id},'${v}')">${COLOUR[v]}</button>`).join('')}</div></div>
   <div><small class="hint">Move to</small><div class="row">${COLS.map(c=>`<button class="btn ghost ${c===here?'on':''}" ${c===here?'disabled':''} onclick="moveTo(${l.id},'${c}')">${c}</button>`).join('')}</div>
+    <div class="row">${here==='Not a lead'?`<button class="btn" onclick="moveTo(${l.id},'New')">It's a lead after all</button><small class="hint">Back to New, and Fetch picks this number up again.</small>`:`<button class="btn ghost" onclick="moveTo(${l.id},'Not a lead')">Not a lead</button><small class="hint">A friend or wrong number: hidden, left out of every count, and Fetch skips it in every program.</small>`}</div>
     <small class="hint">Or drag the card to another column.</small></div>
   <div><small class="hint">History</small><div class="tl">${d.events.slice().reverse().map(e=>`<div>${AGENT[e.agent]||esc(e.agent)}: ${e.from_state&&e.from_state!==e.to_state?esc(e.from_state)+' → ':''}<b>${esc(e.to_state)}</b><small>${esc(e.at.replace('T',' '))}${e.detail?' · '+esc(e.detail).slice(0,160):''}</small></div>`).join('')}</div></div>`;
   ED_BATCH=l.batch||null;el.hidden=false;
@@ -608,7 +611,7 @@ async function saveEdit(id){
   const r=await flushEdit(id,true);if(!r)return;
   await load();if(VIEW==='sugg')loadSugg();if(VIEW==='today')loadToday();
   openLead(id,r.graded?`They picked up: graded ${COLOUR[r.graded]||r.graded} from your note and moved to ${STATE_COL[r.state]||r.state}. Tap another colour below if that's wrong.`:typed?'Saved. Your note is at the top of the list.':'Saved.')}
-const STATE_COL={follow_up:'Follow-up',closed:'Closed',spam:'Closed',registered:'Registered'};
+const STATE_COL={follow_up:'Follow-up',closed:'Closed',spam:'Closed',registered:'Registered',not_lead:'Not a lead'};
 const backAt=t=>{if(!t)return'';const d=new Date(t),n=new Date(),tm=d.toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit'}).toLowerCase();
   return d.toDateString()===n.toDateString()?`at ${tm}`:`${new Date(n.getTime()+864e5).toDateString()===d.toDateString()?'tomorrow':dshort(t.slice(0,10))} at ${tm}`}
 async function override(id,v){
@@ -759,13 +762,13 @@ async function save(id,verdict){
   const r=await fetch(`/api/lead/${id}/call`,{method:'POST',body:JSON.stringify({remarks,verdict,batch:BATCH[id]})}).then(r=>r.json());
   if(r.error){document.getElementById('st-'+id).textContent=r.error;return}
   if(TODAY){TODAY.to_call=TODAY.to_call.filter(x=>x.id!==id);TODAY.follow_up=TODAY.follow_up.filter(x=>x.id!==id)}
-  doneCard(id,`Saved: ${COLOUR[verdict]||verdict.replace('_',' ')}${r.state==='follow_up'?' · moved to Follow-up':''}${['closed','spam'].includes(r.state)?' · moved to Closed':''}${r.state==='dnp'?` · back on your DNP list ${backAt(r.back_at)}`:''}`);
+  doneCard(id,`Saved: ${COLOUR[verdict]||verdict.replace('_',' ')}${r.state==='follow_up'?' · moved to Follow-up':''}${['closed','spam'].includes(r.state)?' · moved to Closed':''}${r.state==='dnp'?` · back on your DNP list ${backAt(r.back_at)}`:''}${r.state==='not_lead'?' · hidden, and Fetch will skip this number':''}`);
 }
 async function fetchWA(){
   const b=document.getElementById('fetchBtn'),o=document.getElementById('fetchOut');b.disabled=true;o.textContent='Reading WhatsApp…';
   const r=await fetch('/api/fetch',{method:'POST',body:'{}'}).then(r=>r.json()).catch(()=>({error:'The app is not running.'}));
   b.disabled=false;o.textContent=r.error?r.error:`${r.added.length} new lead${r.added.length===1?'':'s'} for ${r.program} · ${r.already_known} already known`+(r.named?` · ${r.named} names filled in`:'')+
-    (r.returning?` · ${r.returning} asked about an earlier program`:'')+Object.entries(r.elsewhere||{}).map(([p,n])=>` · ${n} went to ${p} (they tapped its ad)`).join('');
+    (r.returning?` · ${r.returning} asked about an earlier program`:'')+(r.not_leads?` · ${r.not_leads} skipped (not a lead)`:'')+Object.entries(r.elsewhere||{}).map(([p,n])=>` · ${n} went to ${p} (they tapped its ad)`).join('');
   if(VIEW==='today')loadToday();load();
 }
 const KIND={budget:'Budget',creative:'Creative',ops:'Calling',audience:'Audience'};

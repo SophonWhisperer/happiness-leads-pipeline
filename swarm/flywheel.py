@@ -253,7 +253,7 @@ def tracking(ads, path=None):
     if not items:
         return []
     with db.conn(path) as c:
-        leads = [dict(r) for r in c.execute("select state, verdict, inquiry_at, ad_message, ad_id from leads")]
+        leads = [dict(r) for r in c.execute("select state, verdict, inquiry_at, ad_message, ad_id from leads where state<>'not_lead'")]
     by_id = {a["ad_id"]: a for a in ads}
     by_name = {a["name"]: a for a in ads}
     pm = phrase_map(ads)
