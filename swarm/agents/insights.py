@@ -1,5 +1,5 @@
 """Lead Insights agent: reads every lead's colour and call notes and finds the patterns behind
-purple leads, unqualified leads and the worries people raise on calls. Counting is plain Python;
+High Intent leads, unqualified leads and the worries people raise on calls. Counting is plain Python;
 Claude (if connected) only turns the counts into a short brief in Aparna's words."""
 import re
 from collections import Counter, defaultdict
@@ -68,10 +68,10 @@ def rule_brief(c):
     if c["by_message"]:
         best, worst = c["by_message"][0], c["by_message"][-1]
         if best is not worst:
-            pats.append(f"“{best['group']}” leads turn purple {best['rate']}% of the time vs {worst['rate']}% for “{worst['group']}” ({best['reached']} and {worst['reached']} reached).")
+            pats.append(f"“{best['group']}” leads turn High Intent {best['rate']}% of the time vs {worst['rate']}% for “{worst['group']}” ({best['reached']} and {worst['reached']} reached).")
     if c["by_time"]:
         t = c["by_time"][0]
-        pats.append(f"Inquiries in the {t['group'].split(' (')[0].lower()} convert best: {t['rate']}% purple of {t['reached']} reached.")
+        pats.append(f"Inquiries in the {t['group'].split(' (')[0].lower()} convert best: {t['rate']}% High Intent of {t['reached']} reached.")
     named = [x for x in c["unqualified_why"] if x[0] != "Other reason"]
     if named:
         k, n = named[0]

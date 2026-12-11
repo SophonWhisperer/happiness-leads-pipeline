@@ -3,7 +3,7 @@
 Every agent reads and writes leads only through move(), so an illegal jump (say, calling a
 lead marked spam) raises instead of silently happening, and every change is replayable.
 """
-import sqlite3, json, re, datetime as dt
+import sqlite3, json, re, threading, datetime as dt
 from pathlib import Path
 from . import config
 
@@ -41,6 +41,7 @@ create index if not exists ix_state on leads(state, next_action_at);
 """
 
 CLOCK = None  # replay sets a simulated clock so days of follow-ups run in seconds
+ACTIVE = threading.local()  # the program a request is about (set by programs.use); conn() opens its database
 
 def now_dt():
     return CLOCK or dt.datetime.now()
@@ -49,7 +50,7 @@ def now():
     return now_dt().isoformat(timespec="seconds")
 
 def conn(path=None):
-    path = path or config.DB_PATH
+    path = path or getattr(ACTIVE, "path", None) or config.DB_PATH
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     c = sqlite3.connect(path)
     c.row_factory = sqlite3.Row
@@ -64,6 +65,8 @@ def init(path=None):
         for col in ("claimed_by", "claimed_at"):  # who's calling this lead, when several people share the app
             if col not in cols:
                 c.execute(f"alter table leads add column {col} text")
+        if "past" not in {r[1] for r in c.execute("pragma table_info(leads)")}:
+            c.execute("alter table leads add column past text")  # what happened when they asked about an earlier program
 
 def norm_phone(p):
     if str(p or "").startswith("lid:"):  # WhatsApp privacy id when the number couldn't be found

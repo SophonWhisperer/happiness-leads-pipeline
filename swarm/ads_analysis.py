@@ -7,10 +7,9 @@ Meta reported none). Split leads are fractional, so per-ad counts are estimates 
 import json, random, re, datetime as dt
 from collections import defaultdict
 from pathlib import Path
-from . import config, db, meta_ads, meta_insights
+from . import config, db, meta_ads, meta_insights, programs
 
 DONATION = float(config.get("DONATION", "3000"))
-COURSE_START = config.get("COURSE_START", "2026-12-03")
 
 def bucket(lead):
     if lead["state"] == "registered":
@@ -232,7 +231,7 @@ def analyse(path=None, today=None):
                    cost_per_conv=round(sp / total["conversations"]) if total["conversations"] else None)
     audience = audience_rows(aud)
     info = meta_insights.load(path)
-    recs = recommend(out, summary, days, daily, leads, today, audience, info)
+    recs = recommend(out, summary, days, daily, leads, today, audience, info, path)
     from . import flywheel  # quick actions on each recommendation, and how approved drafts are doing
     flywheel.actions_for(recs, out)
     recs = reconcile(recs, out, summary)
@@ -266,7 +265,7 @@ def underspending(summary, daily, today):
     avg = sum(d["spend"] or 0 for d in daily if d["day"] in ds) / len(ds)
     return avg if avg < 0.75 * summary["daily_budget"] else None
 
-def recommend(ads, summary, days, daily, leads, today, audience=(), info=None):
+def recommend(ads, summary, days, daily, leads, today, audience=(), info=None, path=None):
     """Plain rules, each with the numbers behind it. Nothing here changes a campaign."""
     recs = []
     def add(kind, title, why, priority):
@@ -282,7 +281,8 @@ def recommend(ads, summary, days, daily, leads, today, audience=(), info=None):
             f"At ₹{summary['cost_per_lead'] or '?'} a lead, they're already paid for, and pickup drops the longer they wait.", 1)
 
     # 2. Pacing against the course date.
-    days_left = (dt.date.fromisoformat(COURSE_START) - dt.date.fromisoformat(today)).days
+    course_start = programs.course_start(path)  # this program's start date
+    days_left = (dt.date.fromisoformat(course_start) - dt.date.fromisoformat(today)).days if course_start else 99
     # Judge recent quality only on days whose leads have been called and graded.
     recent = [d for d in days if d["day"] <= today and d["graded"] >= 2][-3:]
     r_spend, r_purple = sum(d["spend"] for d in recent), sum(d["purple"] for d in recent)
@@ -290,29 +290,29 @@ def recommend(ads, summary, days, daily, leads, today, audience=(), info=None):
     today_spend = ([d["spend"] for d in days if d["day"] <= today] or [0])[-1]
     if days_left <= 1:
         add("budget", "Wind down spend for this batch",
-            f"The course starts {COURSE_START}. Leads arriving now have little time to register; save budget for the next batch.", 1)
+            f"The course starts {course_start}. Leads arriving now have little time to register; save budget for the next batch.", 1)
     elif r_cpp and avg_cpp and r_cpp <= avg_cpp * 1.1 and days_left >= 3 and not underspending(summary, daily, today):
         add("budget", f"Increase daily budget about 20% (₹{today_spend} → ₹{round(today_spend * 1.2 / 10) * 10})",
-            f"The last 3 graded days cost ₹{round(r_cpp)} per purple lead vs ₹{avg_cpp} overall, so quality is holding as spend grows. {days_left} days left before the course.", 2)
+            f"The last 3 graded days cost ₹{round(r_cpp)} per High Intent lead vs ₹{avg_cpp} overall, so quality is holding as spend grows. {days_left} days left before the course.", 2)
     elif r_cpp and avg_cpp and r_cpp > avg_cpp * 1.3:
         add("budget", "Hold spend at today's level",
-            f"The last 3 graded days cost ₹{round(r_cpp)} per purple lead, {round(100 * (r_cpp / avg_cpp - 1))}% worse than your ₹{avg_cpp} average. Fix creatives before scaling.", 2)
+            f"The last 3 graded days cost ₹{round(r_cpp)} per High Intent lead, {round(100 * (r_cpp / avg_cpp - 1))}% worse than your ₹{avg_cpp} average. Fix creatives before scaling.", 2)
     elif not r_purple and r_spend:
         add("budget", "Hold spend until recent leads are called",
-            f"₹{r_spend} spent in the last 3 days but no purple leads graded yet. Call them first so the numbers mean something.", 2)
+            f"₹{r_spend} spent in the last 3 days but no High Intent leads graded yet. Call them first so the numbers mean something.", 2)
 
-    # 3. Shift budget toward the creative with the cheapest purple lead.
+    # 3. Shift budget toward the creative with the cheapest High Intent lead.
     ranked = [a for a in active if a["cost_per_purple"] and a["purple"] >= 3]
     if len(ranked) >= 2:
         best, worst = ranked[0], ranked[-1]
         if worst["cost_per_purple"] >= 1.4 * best["cost_per_purple"]:
             add("budget", f"Move budget from “{worst['name']}” to “{best['name']}”",
-                f"₹{best['cost_per_purple']} per purple lead vs ₹{worst['cost_per_purple']}. Same money, about {round(worst['cost_per_purple'] / best['cost_per_purple'], 1)}× the purple leads.", 2)
+                f"₹{best['cost_per_purple']} per High Intent lead vs ₹{worst['cost_per_purple']}. Same money, about {round(worst['cost_per_purple'] / best['cost_per_purple'], 1)}× the High Intent leads.", 2)
     for a in active:
         if avg_cpp and a["spend"] >= 0.15 * summary["spend"] and (a["purple"] < 0.5 or (a["cost_per_purple"] or 0) >= 1.6 * avg_cpp):
             add("budget", f"Pause or replace “{a['name']}”",
-                (f"₹{a['spend']} spent; {a['exact']} leads came from it (from the ad card on their WhatsApp chat) and {a['exact_purple']} turned purple, against ₹{avg_cpp} per purple lead overall."
-                 if a.get("exact_reached", 0) >= 8 else f"₹{a['spend']} spent, {a['purple']} purple leads (estimated) against ₹{avg_cpp} per purple lead overall."), 2)
+                (f"₹{a['spend']} spent; {a['exact']} leads came from it (from the ad card on their WhatsApp chat) and {a['exact_purple']} turned High Intent, against ₹{avg_cpp} per High Intent lead overall."
+                 if a.get("exact_reached", 0) >= 8 else f"₹{a['spend']} spent, {a['purple']} High Intent leads (estimated) against ₹{avg_cpp} per High Intent lead overall."), 2)
 
     # 4. Creative fatigue: rising frequency or falling click rate.
     per_ad = defaultdict(list)
@@ -338,15 +338,15 @@ def recommend(ads, summary, days, daily, leads, today, audience=(), info=None):
             f"Click rate down {drop}% since launch" + (f", and people have seen it {freq} times on average." if freq > 2.5 else "."), 2)
     if len(active) < 3:
         add("creative", "Test 1-2 new creatives",
-            f"Only {len(active)} ad{'s' if len(active) != 1 else ''} running. With 3 or more you can tell which message brings purple leads.", 3)
+            f"Only {len(active)} ad{'s' if len(active) != 1 else ''} running. With 3 or more you can tell which message brings High Intent leads.", 3)
 
     # 5. Lead quality per creative, from leads matched to their exact ad via the WhatsApp ad card.
     sure = [a for a in active if a.get("exact_reached", 0) >= 8]
     paid = [a for a in sure if a["exact_purple"] >= 2 and a["cost_per_purple"]]
     if len(sure) >= 2 and paid:
         best = min(paid, key=lambda a: a["cost_per_purple"])
-        add("budget", f"“{best['name']}” brings purple leads cheapest",
-            f"₹{fmt_inr(best['cost_per_purple'])} per purple lead; {best['exact_purple']} purple from {best['exact_reached']} reached leads "
+        add("budget", f"“{best['name']}” brings High Intent leads cheapest",
+            f"₹{fmt_inr(best['cost_per_purple'])} per High Intent lead; {best['exact_purple']} High Intent from {best['exact_reached']} reached leads "
             f"({round(100 * best['exact_purple'] / best['exact_reached'])}%), counted from the ad card on each WhatsApp chat. "
             "Give it the biggest share of the budget and make the next creative a variation of it.", 1)
     unq = []
@@ -370,9 +370,9 @@ def recommend(ads, summary, days, daily, leads, today, audience=(), info=None):
         cheap = cpc_avg and a["conversations"] >= 10 and a["cost_per_conv"] and a["cost_per_conv"] <= 0.75 * cpc_avg
         weak = avg_cpp and a["leads"] >= 5 and (a["purple"] < 1 or (a["cost_per_purple"] or 0) >= 1.5 * avg_cpp)
         if cheap and weak:
-            add("creative", f"“{a['name']}” gets cheap chats but few purple leads",
-                f"₹{a['cost_per_conv']} per chat vs ₹{cpc_avg} average, yet about {a['purple']} purple of {a['leads']} leads"
-                f" (₹{a['cost_per_purple'] or '–'} per purple vs ₹{avg_cpp}). Cheap chats aren't serious ones: don't scale it.", 2)
+            add("creative", f"“{a['name']}” gets cheap chats but few High Intent leads",
+                f"₹{a['cost_per_conv']} per chat vs ₹{cpc_avg} average, yet about {a['purple']} High Intent of {a['leads']} leads"
+                f" (₹{a['cost_per_purple'] or '–'} per High Intent vs ₹{avg_cpp}). Cheap chats aren't serious ones: don't scale it.", 2)
         elif cheap and rspend[a["ad_id"]] / rtot < 0.1:
             add("budget", f"Give “{a['name']}” its own budget",
                 f"It brings WhatsApp chats at ₹{a['cost_per_conv']} each vs ₹{cpc_avg} on average, but Meta gave it only "
@@ -405,17 +405,17 @@ def recommend(ads, summary, days, daily, leads, today, audience=(), info=None):
 FATIGUE_MIN_IMPR = 1000  # views needed in each 3-day window before a click-rate drop counts as fatigue
 
 # Which way a suggestion pushes an ad: more money, less money, or fix the ad. One ad gets one direction.
-UP = r"brings purple leads cheapest|its own budget"
-DOWN = r"^Pause or replace|cheap chats but few purple"
+UP = r"brings High Intent leads cheapest|its own budget"
+DOWN = r"^Pause or replace|cheap chats but few High Intent"
 
 def _cpp(a):
-    """Cost per purple lead for one ad: exact (WhatsApp ad card) when enough leads were matched, else estimated."""
+    """Cost per High Intent lead for one ad: exact (WhatsApp ad card) when enough leads were matched, else estimated."""
     if a.get("exact_reached", 0) >= 8:
         return a["spend"] / a["exact_purple"] if a["exact_purple"] else None
     return a.get("cost_per_purple")
 
 def reconcile(recs, ads, summary):
-    """One consistent suggestion per ad. All suggestions naming an ad are collected; the ad's own cost per purple
+    """One consistent suggestion per ad. All suggestions naming an ad are collected; the ad's own cost per High Intent
     lead against the overall average decides the direction (more budget, fix it, or pause it); suggestions pointing
     the other way are dropped, the rest are merged into one card with every reason and action kept."""
     avg = summary.get("cost_per_purple")
@@ -472,7 +472,7 @@ def reconcile(recs, ads, summary):
             r["why"] = re.sub("|".join(rf"“{re.escape(n)}” \d+%(, )?" for n in stop), "", r["why"]).replace(", .", ".").replace(": .", ".")
     return sorted(out, key=lambda r: r["priority"])
 
-PROBLEMS = [("lead", r"cheap chats but few purple|draws many unqualified"), ("quality", r"ranks below average"),
+PROBLEMS = [("lead", r"cheap chats but few High Intent|draws many unqualified"), ("quality", r"ranks below average"),
             ("tiring", r"is tiring"), ("dropoff", r"drop off in the first")]
 
 def one_per_ad(recs, ads):

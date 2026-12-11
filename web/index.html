@@ -23,6 +23,14 @@ body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.45 var(--body)}
 header{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center;padding:16px 20px;border-bottom:1px solid var(--line);background:var(--surface)}
 h1{font:600 20px var(--display);margin:0}
 .sub{color:var(--muted);font-size:13px}
+.prog{font:inherit;font-size:14px;font-weight:600;color:var(--ink,inherit);background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:3px 6px;margin-left:4px}
+.linkbtn{background:none;border:0;color:var(--accent);font:inherit;font-size:13px;cursor:pointer;padding:0 4px;text-decoration:underline}
+.pgform{display:grid;gap:6px;border:1px solid var(--line);border-radius:10px;padding:10px;margin:8px 0}
+.pgform input{width:100%}
+.past{font-size:12px;color:var(--muted);border-left:3px solid var(--line);padding-left:8px;margin:4px 0}
+.bolist{display:grid;gap:6px;max-height:55vh;overflow:auto}
+.borow{display:flex;gap:8px;align-items:flex-start;border:1px solid var(--line);border-radius:8px;padding:8px}
+.borow small{display:block;color:var(--muted)}
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
 .seg button{border:0;background:none;padding:6px 14px;font:inherit;color:var(--muted);cursor:pointer}
 .seg button.on{background:var(--accent);color:#fff}
@@ -278,7 +286,7 @@ details.more .lead{border:0;border-top:1px solid var(--line);border-radius:0;pad
 </head>
 <body>
 <header>
-  <div><h1>Lead Pipeline</h1><div class="sub">Art of Living · Happiness Program Dec 3-6</div></div>
+  <div><h1>Lead Pipeline</h1><div class="sub">Art of Living · <select id="prog" class="prog" onchange="setProg(this.value)" title="Program: each one has its own leads, calls and numbers"></select><button class="linkbtn" onclick="openPrograms()">Programs</button></div></div>
   <div class="seg" role="tablist">
     <button id="tab-swarm" onclick="setView('swarm')" hidden>Swarm</button>
     <button id="tab-today" class="on" onclick="setView('today')">Calls</button>
@@ -300,6 +308,7 @@ details.more .lead{border:0;border-top:1px solid var(--line);border-radius:0;pad
   <div class="seg small" id="typeSeg"></div>
   <div class="seg small" id="whoSeg"></div>
   <div class="seg small"><button id="sort-old" class="on" onclick="setSort('old')">Oldest first</button><button id="sort-new" onclick="setSort('new')">Newest first</button></div>
+  <button class="btn ghost" id="bringBtn" onclick="openBring()" hidden>Bring over warm leads</button>
 </div>
 <section id="swarmView" class="swarm" hidden>
   <div class="swbar">
@@ -334,10 +343,10 @@ details.more .lead{border:0;border-top:1px solid var(--line);border-radius:0;pad
     <div class="tiles" id="adsTiles"></div>
   <div class="panel chatp"><h3>Ask about your ads</h3>
     <div class="chatlog" id="chatlog"><div class="hint">Ask anything about your Meta ads, leads or what to do next. Answers use your live Meta numbers and your call notes.</div>
-      <div class="row"><button class="vb ghost" onclick="askChat(this.textContent)">Why is my cost per purple lead going up?</button><button class="vb ghost" onclick="askChat(this.textContent)">Which ad should I put more money into?</button><button class="vb ghost" onclick="askChat(this.textContent)">What should I do today?</button></div></div>
+      <div class="row"><button class="vb ghost" onclick="askChat(this.textContent)">Why is my cost per High Intent lead going up?</button><button class="vb ghost" onclick="askChat(this.textContent)">Which ad should I put more money into?</button><button class="vb ghost" onclick="askChat(this.textContent)">What should I do today?</button></div></div>
     <form class="chatin" onsubmit="event.preventDefault();askChat()"><input id="chatq" placeholder="e.g. Should I raise the budget again this week?" autocomplete="off"><button class="btn">Ask</button></form></div>
     <div class="panel"><h3>Leads and spend by day</h3><div id="adsTake" class="take"></div>
-      <div class="legend"><span><i class="sw k-purple"></i>Purple</span><span><i class="sw k-qual"></i>Other qualified (yellow, blue)</span><span><i class="sw k-unq"></i>Unqualified or no pickup</span><span><i class="sw k-new"></i>Not called yet</span><span><i class="sw k-spend"></i>Spend (lower chart)</span></div>
+      <div class="legend"><span><i class="sw k-purple"></i>High Intent</span><span><i class="sw k-qual"></i>Other qualified (Mid Intent, Next course high intent)</span><span><i class="sw k-unq"></i>Unqualified or no pickup</span><span><i class="sw k-new"></i>Not called yet</span><span><i class="sw k-spend"></i>Spend (lower chart)</span></div>
       <div id="adsChart" class="chartwrap"></div><div id="chartTip" class="ctip" hidden></div></div>
     <div class="panel"><h3>By creative</h3><div class="tablewrap"><table class="adt" id="adsTable"></table></div>
       <p class="hint" id="adsAttr"></p></div>
@@ -378,7 +387,8 @@ details.more .lead{border:0;border-top:1px solid var(--line);border-radius:0;pad
 // Several people can share the app (over Tailscale). Each one types their name once; every request carries it.
 let ME=(()=>{try{return localStorage.getItem('who')||''}catch(e){return''}})(), OWNER=true;
 const _fetch=window.fetch.bind(window);
-window.fetch=(u,o={})=>_fetch(u,{...o,headers:{...(o.headers||{}),'X-Who':encodeURIComponent(ME)}});
+// X-Program: which program (course) this screen is on; see loadPrograms below.
+window.fetch=(u,o={})=>_fetch(u,{...o,headers:{...(o.headers||{}),'X-Who':encodeURIComponent(ME),...(typeof u==='string'&&u.startsWith('/api/')&&PROG?{'X-Program':PROG}:{})}});
 function setMe(n){n=(n||'').trim().replace(/\s+/g,' ').slice(0,40);if(!n)return;ME=n;try{localStorage.setItem('who',n)}catch(e){}
   document.getElementById('nameBox').hidden=true;showMe();if(VIEW==='today')loadToday()}
 function askName(){const b=document.getElementById('nameBox'),i=document.getElementById('nameIn');i.value=ME;b.hidden=false;i.focus()}
@@ -404,11 +414,56 @@ function confirmTake(id){const b=document.querySelector(`#lead-${id} .claim, #sg
   if(b&&!b.dataset.sure){b.dataset.sure=1;b.querySelector('button').textContent='Tap again to take over';return false}return true}
 let DB='live', timer=null;
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const COLOUR={purple:'Purple',yellow:'Yellow',blue:'Blue',registered:'Registered',low:'Unqualified',spam:'Spam',repeater:'Repeater',dnp:'DNP'};
+// Programs: each has its own leads database. Every /api call says which program this screen is on.
+let PROG=(()=>{try{return localStorage.getItem('program')||''}catch(e){return''}})(), PROGS=[], CURRENT='';
+async function loadPrograms(){const r=await fetch('/api/programs').then(r=>r.json());PROGS=r.programs;CURRENT=r.current;
+  if(!PROG||!PROGS.some(p=>p.id===PROG))PROG=r.current;
+  document.getElementById('prog').innerHTML=PROGS.map(p=>`<option value="${esc(p.id)}" ${p.id===PROG?'selected':''}>${esc(p.name)}</option>`).join('');
+  document.getElementById('bringBtn').hidden=PROGS.length<2}
+function setProg(id){PROG=id;try{localStorage.setItem('program',id)}catch(e){}
+  TODAY=null;DNPG=null;const bd=document.getElementById('board');if(bd)bd.dataset.html='';drawer.hidden=true;
+  ['toCall','toFollow','toDnp'].forEach(x=>{const e=document.getElementById(x);if(e)e.innerHTML='<div class="empty">Loading…</div>'});
+  document.getElementById('prog').value=id;document.getElementById('fetchOut').textContent='';setView(VIEW==='replay'?'today':VIEW)}
+function progForm(p){const k=p.id||'new';
+  return `<div class="pgform"><label class="hint">Name <input id="pg-${k}-name" value="${esc(p.name)}" placeholder="e.g. Dec 17-20 Offline program"></label>
+  <label class="hint">Count WhatsApp chats that start on or after <input type="date" id="pg-${k}-from" value="${esc(p.leads_from||'')}"></label>
+  <label class="hint">Program starts <input type="date" id="pg-${k}-start" value="${esc(p.starts_on||'')}"></label>
+  <label class="hint">Meta ad account id <input id="pg-${k}-acct" value="${esc(p.ad_account||'')}" placeholder="the number after act= in Ads Manager's address bar"></label>
+  <div class="row"><button class="btn" onclick="saveProgram('${p.id||''}')">${p.id?'Save':'Add program'}</button>${p.id?`<span class="hint">${p.leads} leads</span>`:''}
+  ${p.id?(p.id===CURRENT?'<span class="chip">Opens by default</span>':`<button class="btn ghost" onclick="saveProgram('${p.id}',true)">Open this one by default</button>`):''}</div></div>`}
+function openPrograms(msg){
+  drawer.dataset.id='';
+  drawer.innerHTML=`<div class="row" style="justify-content:space-between"><h3>Programs</h3><button class="btn ghost" onclick="drawer.hidden=true">Close</button></div>
+  <p class="hint">Each program has its own leads, calls and numbers. Pick one at the top left. <b>Fetch new leads</b> puts new WhatsApp chats into the program you're looking at, unless their ad card shows they tapped another program's ad.</p>
+  <div class="out" id="pg-out">${esc(msg||'')}</div>
+  ${PROGS.map(progForm).join('')}
+  <details><summary class="hint" style="cursor:pointer">+ Add a program</summary>${progForm({id:'',name:'',leads_from:new Date().toISOString().slice(0,10),starts_on:'',ad_account:''})}</details>`;
+  drawer.hidden=false}
+async function saveProgram(id,makeCurrent){const k=id||'new',v=x=>document.getElementById(`pg-${k}-${x}`).value;
+  const r=await fetch('/api/programs',{method:'POST',body:JSON.stringify({id:id||null,name:v('name'),leads_from:v('from'),starts_on:v('start'),ad_account:v('acct'),make_current:!!makeCurrent||!id})}).then(r=>r.json());
+  if(r.error){document.getElementById('pg-out').textContent=r.error;return}
+  await loadPrograms();if(!id)setProg(r.program.id);openPrograms(id?(makeCurrent?`The app now opens on ${r.program.name}.`:'Saved.'):`Added ${r.program.name}. You're looking at it now.`)}
+async function openBring(from){const others=PROGS.filter(p=>p.id!==PROG);if(!others.length)return;
+  from=from||others[others.length-1].id;
+  const r=await fetch('/api/bring_over?from='+encodeURIComponent(from)).then(r=>r.json());
+  drawer.dataset.id='';
+  drawer.innerHTML=`<div class="row" style="justify-content:space-between"><h3>Bring over warm leads</h3><button class="btn ghost" onclick="drawer.hidden=true">Close</button></div>
+  <label class="hint">From <select class="prog" onchange="openBring(this.value)">${others.map(p=>`<option value="${esc(p.id)}" ${p.id===from?'selected':''}>${esc(p.name)}</option>`).join('')}</select></label>
+  <p class="hint">High Intent, Mid Intent and Next course high intent leads from ${esc(r.from)} who aren't in ${esc(r.to||'this program')} yet. The ones you tick go to New here, with what happened last time on their card. Their old card moves to Closed, so nobody calls them twice. Their old grade still counts in ${esc(r.from)}'s numbers.</p>
+  ${r.leads.length?`<div class="row"><button class="btn ghost" onclick="document.querySelectorAll('.bo-ck').forEach(c=>c.checked=true)">Tick all</button><button class="btn ghost" onclick="document.querySelectorAll('.bo-ck').forEach(c=>c.checked=false)">Untick all</button></div>
+  <div class="bolist">${r.leads.map(l=>`<label class="borow"><input type="checkbox" class="bo-ck" value="${l.id}" checked><span><b>${esc(l.name||'+91 '+l.phone)}</b> ${chip(l.verdict)}<small>${esc(l.past)}</small></span></label>`).join('')}</div>
+  <div class="row"><button class="btn" onclick="doBring('${esc(from)}')">Bring over ticked leads</button><span class="out" id="bo-out"></span></div>`:'<div class="empty">No warm leads left to bring over.</div>'}`;
+  drawer.hidden=false}
+async function doBring(from){const ids=[...document.querySelectorAll('.bo-ck:checked')].map(c=>+c.value);if(!ids.length)return;
+  document.getElementById('bo-out').textContent='Bringing them over…';
+  const r=await fetch('/api/bring_over',{method:'POST',body:JSON.stringify({from,ids})}).then(r=>r.json());
+  if(r.error){document.getElementById('bo-out').textContent=r.error;return}
+  drawer.hidden=true;document.getElementById('fetchOut').textContent=`Brought over ${r.added} lead${r.added===1?'':'s'}. They're in New.`;loadToday();load()}
+const COLOUR={purple:'High Intent',yellow:'Mid Intent',blue:'Next course high intent',registered:'Registered',low:'Unqualified',spam:'Spam',repeater:'Repeater',dnp:'DNP'};
 const AGENT={intake:'Intake',triage:'Triage',caller:'Caller',grader:'Grader',followup:'Follow-up',orchestrator:'Orchestrator',whatsapp:'WhatsApp',import:'Import'};
 function vkey(l){return l.state==='registered'?'registered':(l.verdict||'')}
 // Colour filter, shared by Calls and All leads.
-const CFILT=[['all','All'],['purple','Purple'],['yellow','Yellow'],['blue','Blue'],['registered','Registered'],['low','Unqualified'],['dnp','DNP'],['none','No colour yet']];
+const CFILT=[['all','All'],['purple','High Intent'],['yellow','Mid Intent'],['blue','Next course high intent'],['registered','Registered'],['low','Unqualified'],['dnp','DNP'],['none','Not graded yet']];
 let CF='all';
 function ckey(l){const k=vkey(l);return k==='spam'?'low':k&&COLOUR[k]&&k!=='repeater'?k:l.state==='dnp'?'dnp':'none'}
 function cmatch(l){return CF==='all'||ckey(l)===CF}
@@ -436,8 +491,8 @@ async function load(){
   const m=r.metrics;
   document.getElementById('clock').textContent=(DB==='replay'?'Replay clock ':'')+r.clock.replace('T',' ')+(r.replay_running&&DB==='replay'?' ▶':'');
   document.getElementById('metrics').innerHTML=[
-    ['Leads',m.leads],['Called',m.called],['Purple',m.purple],['Registered',m.registered],
-    ['Ad spend',rupee(m.spend)],['Per lead',rupee(m.cost_per_lead)],['Per purple lead',rupee(m.cost_per_purple),1],['Per registration',rupee(m.cost_per_registration)]
+    ['Leads',m.leads],['Called',m.called],['High Intent',m.purple],['Registered',m.registered],
+    ['Ad spend',rupee(m.spend)],['Per lead',rupee(m.cost_per_lead)],['Per High Intent lead',rupee(m.cost_per_purple),1],['Per registration',rupee(m.cost_per_registration)]
   ].map(([k,v,key])=>`<div class="metric ${key?'key':''}"><b>${v}</b><span>${k}</span></div>`).join('');
   if(VIEW==='today'||VIEW==='ads'||VIEW==='sugg'||VIEW==='swarm')return;
   let q=(document.getElementById('q').value||'').trim().toLowerCase(); const qd=q.replace(/\D/g,''); if(qd&&qd.length<3)q='';
@@ -452,7 +507,7 @@ async function load(){
   const html=r.columns.map(c=>`<section class="col" data-col="${esc(c.title)}" ondragover="dragOver(event)" ondragleave="this.classList.remove('drop')" ondrop="dropOn(event,this)"><h2>${c.title}${c.title==='Did not pick'?`<button class="sortbtn" onclick="flipDnp()" title="Sort by when they first messaged">${DNP_SORT==='old'?'Oldest first ↑':'Newest first ↓'}</button>`:''}<span>${c.leads.length}</span></h2>${
     c.leads.length?c.leads.slice(0,60).map(l=>`<button class="card v-${vkey(l)}" draggable="true" ondragstart="DRAG=${l.id};event.dataTransfer.setData('text/plain','${l.id}')" ondragend="DRAG=null" onclick="openLead(${l.id})">
       <span class="n">${esc(l.name||'+91 '+l.phone)}</span>${l.dnp_day?`<span class="dday">${l.inquiry_at?`Messaged ${dshort(l.inquiry_at.slice(0,10))} · `:''}First missed ${dshort(l.dnp_day)}${l.dnp_last&&l.dnp_last!==l.dnp_day?` · last tried ${dshort(l.dnp_last)}`:''}</span>`:''}
-      <span>${chip(vkey(l))} ${l.batch?`<span class="chip">${esc(l.batch)}</span>`:''} ${l.claimed_by?`<span class="chip who">${esc(l.claimed_by)}</span>`:''}</span>
+      <span>${chip(vkey(l))} ${l.batch?`<span class="chip">${esc(l.batch)}</span>`:''} ${l.claimed_by?`<span class="chip who">${esc(l.claimed_by)}</span>`:''}${l.past?'<span class="chip" title="Asked about an earlier program">Asked before</span>':''}</span>
       <span class="r">${esc(l.call_remarks||l.ad_message||'')}</span></button>`).join('')+(c.leads.length>60?`<div class="empty">+${c.leads.length-60} more</div>`:''):'<div class="empty">None</div>'}</section>`).join('');
   // Only redraw when something changed, and keep each column's scroll position when it does.
   const bd=document.getElementById('board');
@@ -487,6 +542,7 @@ async function openLead(id,msg){
   el.innerHTML=`<div class="row" style="justify-content:space-between"><h3>${esc(l.name||'Unnamed')}</h3><button class="btn ghost" onclick="drawer.hidden=true">Close</button></div>
   <div>${l.phone.startsWith('lid:')?'Number hidden by WhatsApp':`<a class="phone" href="tel:+91${esc(l.phone)}">+91 ${esc(l.phone.replace(/(\d{5})(\d{5})/,'$1 $2'))}</a>`} · asked ${esc((l.inquiry_at||'').replace('T',' '))}</div>
   <div>${chip(vkey(l))} <span class="chip">${here}</span></div>
+  ${l.past?`<div class="past">${esc(l.past)}</div>`:''}
   ${l.ad_message?`<div><small class="hint">Their message</small><br>${esc(l.ad_message)}</div>`:''}
   <div><small class="hint">Notes, newest first</small>${l.call_remarks?`<ol class="notes">${l.call_remarks.split(/\s*-----\s*/).filter(x=>x.trim()).map(n=>`<li>${esc(n)}</li>`).join('')}</ol>`:'<div class="hint">No notes yet.</div>'}</div>
   <div class="edit"><small class="hint">Latest update (they called back, asked for a date…)</small>
@@ -554,7 +610,7 @@ async function paste(){
   if(r.added.length)document.getElementById('paste').value='';load()}
 async function startReplay(){await fetch('/api/replay',{method:'POST',body:JSON.stringify({speed:0.08})});setTimeout(load,500)}
 const drawer=document.getElementById('drawer');
-const VERDICTS=[['purple','Purple'],['yellow','Yellow'],['blue','Blue'],['low','Unqualified'],['spam','Spam'],['dnp','DNP']];
+const VERDICTS=[['purple','High Intent'],['yellow','Mid Intent'],['blue','Next course high intent'],['low','Unqualified'],['spam','Spam'],['dnp','DNP']];
 function ago(t){if(!t)return'';const d=new Date(t),h=Math.round((Date.now()-d)/36e5);return h<24?`${h}h ago`:`${Math.round(h/24)}d ago`}
 function row(l,follow){
   const prev=l.call_remarks?`<div class="prev"><small class="hint">Earlier</small> ${esc(l.call_remarks)}</div>`:'';
@@ -563,7 +619,7 @@ function row(l,follow){
     <div class="lhead"><div><b>${esc(l.name||'Unnamed')}</b> ${l.state==='dnp'?'':chip(vkey(l))} ${l.state==='dnp'?`<span class="chip">DNP ×${l.attempts}</span>`:''}</div>
       ${l.phone.startsWith('lid:')?'<span class="meta">Number hidden by WhatsApp: open the chat</span>':`<a class="phone" href="tel:+91${esc(l.phone)}">+91 ${esc(l.phone.replace(/(\d{5})(\d{5})/,'$1 $2'))}</a>`}</div>
     <div class="meta">Asked ${esc((l.inquiry_at||'').replace('T',' '))} · ${ago(l.inquiry_at)}${follow&&l.last_contact?` · last followed up <b>${dshort(l.last_contact)}</b>`:''}</div>
-    ${l.ad_message?`<div class="q">“${esc(l.ad_message)}”</div>`:''}${prev}${l.say?`<div class="say">${esc(l.say)}</div>`:''}
+    ${l.past?`<div class="past">${esc(l.past)}</div>`:''}${l.ad_message?`<div class="q">“${esc(l.ad_message)}”</div>`:''}${prev}${l.say?`<div class="say">${esc(l.say)}</div>`:''}
     <textarea id="rm-${l.id}" placeholder="Call remarks, e.g. Will do - morning batch"></textarea>
     <div class="row"><span class="seg small"><button id="b-${l.id}-Morning" onclick="pickBatch(${l.id},'Morning')">Morning</button><button id="b-${l.id}-Evening" onclick="pickBatch(${l.id},'Evening')">Evening</button></span></div>
     <div class="row">${vs.map(([v,t])=>`<button class="vb vb-${v}" onclick="save(${l.id},'${v}')">${t}</button>`).join('')}
@@ -666,7 +722,8 @@ async function save(id,verdict){
 async function fetchWA(){
   const b=document.getElementById('fetchBtn'),o=document.getElementById('fetchOut');b.disabled=true;o.textContent='Reading WhatsApp…';
   const r=await fetch('/api/fetch',{method:'POST',body:'{}'}).then(r=>r.json()).catch(()=>({error:'The app is not running.'}));
-  b.disabled=false;o.textContent=r.error?r.error:`${r.added.length} new lead${r.added.length===1?'':'s'} · ${r.already_known} already known`+(r.named?` · ${r.named} names filled in`:'');
+  b.disabled=false;o.textContent=r.error?r.error:`${r.added.length} new lead${r.added.length===1?'':'s'} for ${r.program} · ${r.already_known} already known`+(r.named?` · ${r.named} names filled in`:'')+
+    (r.returning?` · ${r.returning} asked about an earlier program`:'')+Object.entries(r.elsewhere||{}).map(([p,n])=>` · ${n} went to ${p} (they tapped its ad)`).join('');
   if(VIEW==='today')loadToday();load();
 }
 const KIND={budget:'Budget',creative:'Creative',ops:'Calling',audience:'Audience'};
@@ -681,19 +738,19 @@ async function loadAds(){
   note.innerHTML=msgs.length?msgs.join('<br>'):'Showing <b>sample creatives</b>: Meta isn\'t connected. Add META_TOKEN and META_AD_ACCOUNT to settings.env and restart the app.';
   document.getElementById('syncOut').textContent=r.last_sync&&!m.sample?`From Meta · pulled ${dshort(r.last_sync.slice(0,10))} ${r.last_sync.slice(11,16)}`:'';
   const range=m.spend_from?`, ${dshort(m.spend_from)} – ${dshort(m.spend_to)}`:'';
-  document.getElementById('adsTiles').innerHTML=[['Spend'+range,'₹'+fmt(m.spend)],['Leads',fmt(m.leads)],['Purple',fmt(m.purple)],['Registered',fmt(m.registered)],
-    ['Per lead','₹'+fmt(m.cost_per_lead)],['Per purple lead','₹'+fmt(m.cost_per_purple),1],['Donations',`₹${fmt(m.revenue)}`],['ROI',m.roi==null?'–':m.roi+'%',1]]
+  document.getElementById('adsTiles').innerHTML=[['Spend'+range,'₹'+fmt(m.spend)],['Leads',fmt(m.leads)],['High Intent',fmt(m.purple)],['Registered',fmt(m.registered)],
+    ['Per lead','₹'+fmt(m.cost_per_lead)],['Per High Intent lead','₹'+fmt(m.cost_per_purple),1],['Donations',`₹${fmt(m.revenue)}`],['ROI',m.roi==null?'–':m.roi+'%',1]]
     .map(([k,v,key])=>`<div class="metric ${key?'key':''}"><b>${v}</b><span>${k}</span></div>`).join('');
   const cd=r.days.filter(d=>d.day<=r.today);document.getElementById('adsChart').innerHTML=chart(cd);document.getElementById('adsTake').innerHTML=cd.length?takeaway(cd):'';
   const est=m.attribution!=='direct', noCtr=r.ads.every(a=>!a.ctr);
-  document.getElementById('adsTable').innerHTML=`<thead><tr><th>Creative</th><th>Spend</th>${noCtr?'':'<th>CTR</th>'}<th>Freq.</th><th>Chats</th><th>Per chat</th><th>Leads${est?'*':''}</th><th>Purple${est?'*':''}</th><th>Unqual.${est?'*':''}</th><th>DNP${est?'*':''}</th><th>Per purple</th><th>Quality</th><th>ROI</th></tr></thead><tbody>${
+  document.getElementById('adsTable').innerHTML=`<thead><tr><th>Creative</th><th>Spend</th>${noCtr?'':'<th>CTR</th>'}<th>Freq.</th><th>Chats</th><th>Per chat</th><th>Leads${est?'*':''}</th><th>High Intent${est?'*':''}</th><th>Unqual.${est?'*':''}</th><th>DNP${est?'*':''}</th><th>Per High Intent</th><th>Quality</th><th>ROI</th></tr></thead><tbody>${
     r.ads.map(a=>`<tr><td class="cr">${a.thumbnail?`<img src="${esc(a.thumbnail)}" alt="">`:''}<span>${esc(a.name)}<small>${esc(a.status||'')}</small></span></td>
       <td>₹${fmt(a.spend)}</td>${noCtr?'':`<td>${a.ctr?a.ctr+'%':'–'}</td>`}<td>${a.frequency??'–'}</td><td>${fmt(a.conversations)}</td><td>₹${fmt(a.cost_per_conv)}</td><td>${Math.round(a.leads)}${est&&a.exact?`<small>${a.exact} exact</small>`:''}</td>
       <td><span class="chip purple">${Math.round(a.purple)}</span></td><td>${Math.round(a.unqualified)}</td><td>${Math.round(a.dnp)}</td><td><b>₹${fmt(a.cost_per_purple)}</b></td>
       <td>${a.quality==null?'–':a.quality+'%'}</td><td>${a.roi==null?'–':a.roi+'%'}</td></tr>`).join('')}${m.unmatched?`<tr class="um"><td class="cr"><span>Not matched to an ad<small>no ad card, or it fits several ads</small></span></td><td></td>${noCtr?'':'<td></td>'}<td></td><td></td><td></td><td>${m.unmatched.leads}</td><td><span class="chip purple">${m.unmatched.purple}</span></td><td>${m.unmatched.unqualified}</td><td>${m.unmatched.dnp}</td><td></td><td></td><td></td></tr>`:''}</tbody>`;
   document.getElementById('adsAttr').textContent=(est?`* Estimated: ${m.direct?m.direct+' of '+m.total_leads+' leads are matched to their ad from the WhatsApp ad card; the rest are':'leads are'} split across that day's ads by share of chats. `:
-    `${m.direct} of ${m.total_leads} leads are matched to their exact ad from the ad card on their WhatsApp chat${m.unmatched?`; the other ${m.unmatched.leads} are on the "Not matched" line`:''}. Per purple uses only matched leads. `)+
-    `Quality = purple leads out of leads you reached. ROI counts ₹${fmt(m.donation)} per registration against spend.`;
+    `${m.direct} of ${m.total_leads} leads are matched to their exact ad from the ad card on their WhatsApp chat${m.unmatched?`; the other ${m.unmatched.leads} are on the "Not matched" line`:''}. Per High Intent uses only matched leads. `)+
+    `Quality = High Intent leads out of leads you reached. ROI counts ₹${fmt(m.donation)} per registration against spend.`;
   RECS=r.recommendations;
   const GROUPS=[['budget','Budget and delivery'],['creative','Creatives'],['audience','Who sees the ads'],['ops','Calling']];
   document.getElementById('recs').innerHTML=GROUPS.map(([k,t])=>{const xs=r.recommendations.filter(x=>(x.kind===k)||(k==='audience'&&x.kind==='targeting'));
@@ -777,9 +834,9 @@ function takeaway(days){
   const t=(v,l,pv)=>{const ch=v&&pv?Math.round(100*(v-pv)/pv):null;return `<div class="t"><b>${v==null?'–':'₹'+fmt(v)}</b><span>${l}</span>${ch!=null&&Math.abs(ch)>=5?` <em class="${ch>0?'up':'dn'}">${ch>0?'▲':'▼'} ${Math.abs(ch)}% vs week before</em>`:''}</div>`};
   const best=[...done].filter(d=>d.purple).sort((a,b)=>b.purple-a.purple||a.spend-b.spend)[0];
   const waiting=sum(days.slice(-3),'not_called');
-  return t(per(last,'qualified'),'per qualified lead, last 7 days',per(prev,'qualified'))+t(per(last,'purple'),'per purple lead, last 7 days',per(prev,'purple'))+
-    `<div class="t"><b>${sum(last,'qualified')} / ${sum(last,'purple')}</b><span>qualified / purple leads from ₹${fmt(Math.round(sum(last,'spend')))}, last 7 days</span></div>`+
-    `<p>${best?`Best day: <b>${dshort(best.day)}</b>, ${best.purple} purple from ₹${fmt(best.spend)}. `:''}${waiting?`<b>${waiting}</b> leads from the last 3 days aren't called yet, so recent days look lighter until you call them.`:''}</p>`}
+  return t(per(last,'qualified'),'per qualified lead, last 7 days',per(prev,'qualified'))+t(per(last,'purple'),'per High Intent lead, last 7 days',per(prev,'purple'))+
+    `<div class="t"><b>${sum(last,'qualified')} / ${sum(last,'purple')}</b><span>qualified / High Intent leads from ₹${fmt(Math.round(sum(last,'spend')))}, last 7 days</span></div>`+
+    `<p>${best?`Best day: <b>${dshort(best.day)}</b>, ${best.purple} High Intent from ₹${fmt(best.spend)}. `:''}${waiting?`<b>${waiting}</b> leads from the last 3 days aren't called yet, so recent days look lighter until you call them.`:''}</p>`}
 let CHDAYS=[];
 function chart(days){
   if(!days.length)return '<div class="empty">No spend yet.</div>';
@@ -807,7 +864,7 @@ function chart(days){
 }
 function chartTip(e){const t=document.getElementById('chartTip'),i=e.target.dataset&&e.target.dataset.i;if(i==null){t.hidden=true;return}
   const d=CHDAYS[+i],box=document.getElementById('adsChart').getBoundingClientRect();
-  t.innerHTML=`<b>${dshort(d.day)}</b><div><span>Total leads</span><span>${d.leads}</span></div><div><span>Total spend</span><span>₹${fmt(Math.round(d.spend))}</span></div><div><span>Total qualified</span><span>${d.qualified}</span></div><div><span>Total purple</span><span>${d.purple}</span></div><div><span>Spend per purple</span><span>${d.purple?'₹'+fmt(Math.round(d.spend/d.purple)):'– (no purple yet)'}</span></div>`;
+  t.innerHTML=`<b>${dshort(d.day)}</b><div><span>Total leads</span><span>${d.leads}</span></div><div><span>Total spend</span><span>₹${fmt(Math.round(d.spend))}</span></div><div><span>Total qualified</span><span>${d.qualified}</span></div><div><span>Total High Intent</span><span>${d.purple}</span></div><div><span>Spend per High Intent</span><span>${d.purple?'₹'+fmt(Math.round(d.spend/d.purple)):'– (no High Intent yet)'}</span></div>`;
   t.hidden=false;let x=e.clientX+14;if(x+200>innerWidth)x=e.clientX-204;t.style.left=x+'px';t.style.top=(e.clientY-10)+'px'}
 async function syncAds(){const o=document.getElementById('syncOut');o.textContent='Pulling from Meta…';
   const r=await fetch('/api/ads/sync',{method:'POST',body:'{}'}).then(r=>r.json());
@@ -871,7 +928,7 @@ function packet(h){
 function mName(p){return document.getElementById('maskMode').checked?`Lead #${p.id}`:(p.name||'Lead #'+p.id)}
 function mPhone(p){const d=String(p.phone||'').replace(/\D/g,'').slice(-10);if(!d)return'';
   return document.getElementById('maskMode').checked?`${d.slice(0,2)}xxx xx${d.slice(-3)}`:`<a class="phone" href="tel:+91${d}">${d.slice(0,5)} ${d.slice(5)}</a>`}
-const KCOL={new:'New',purple:'Purple',yellow:'Yellow',blue:'Blue',dnp:'DNP'};
+const KCOL={new:'New',purple:'High Intent',yellow:'Mid Intent',blue:'Next course high intent',dnp:'DNP'};
 let SHOWALL=false;
 function renderPlan(){
   const P=PLAN, el=document.getElementById('planOut'); if(!P){return}
@@ -912,7 +969,7 @@ async function askChat(q){const inp=document.getElementById('chatq');q=(q||inp.v
   const log=document.getElementById('chatlog');log.insertAdjacentHTML('beforeend',`<div class="me">${esc(q)}</div><div class="ai wait">Thinking with your latest numbers…</div>`);log.scrollTop=log.scrollHeight;
   const r=await fetch('/api/chat',{method:'POST',body:JSON.stringify({q,history:CHAT})}).then(r=>r.json()).catch(()=>({answer:'The app is not running.'}));
   const w=log.querySelector('.ai.wait');w.classList.remove('wait');w.textContent=r.answer;CHAT.push({role:'aparna',text:q},{role:'analyst',text:r.answer});log.scrollTop=log.scrollHeight}
-whoAmI();setView('today');timer=setInterval(load,1500);
+whoAmI();loadPrograms().catch(()=>{}).then(()=>setView('today'));timer=setInterval(load,1500);
 setInterval(()=>{if(VIEW==='today'&&!document.hidden)loadToday()},20000);  // see others' claims and calls
 </script>
 </body>

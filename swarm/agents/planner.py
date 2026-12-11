@@ -71,10 +71,10 @@ def build_list(path=None, now=None):
                         "why": f"New inquiry, {_ago(r['inquiry_at'], now)}. Never called; pickup is best in the first hour."})
         elif r["verdict"] == "purple" and due:
             out.append({**base, "kind": "purple", "rank": 2, "colour": "purple",
-                        "why": "Purple: said they'll do it. Follow-up is due, get the registration done."})
+                        "why": "High Intent: said they'll do it. Follow-up is due, get the registration done."})
         elif r["verdict"] in ("yellow", "blue") and due:
             out.append({**base, "kind": r["verdict"], "rank": 3, "colour": r["verdict"],
-                        "why": ("Yellow: said okay but unsure. " if r["verdict"] == "yellow" else "Blue: wanted another date. ")
+                        "why": ("Mid Intent: said okay but unsure. " if r["verdict"] == "yellow" else "Next course high intent: wanted another date. ")
                         + "Follow-up is due."})
     groups = suggest.dnp_suggestions(path, now.date())
     drop = []
@@ -104,7 +104,7 @@ def run(path=None, say=lambda *a: None, worries=None, phase="list", plan=None):
         say("Checking new inquiries, due follow-ups and DNPs")
         calls, drop = build_list(path)
         k = lambda kind: sum(1 for p in calls if p["kind"] == kind)
-        say(f"{len(calls)} to call: {k('new')} new, {k('purple')} purple, {k('yellow') + k('blue')} yellow/blue, {k('dnp')} DNP")
+        say(f"{len(calls)} to call: {k('new')} new, {k('purple')} High Intent, {k('yellow')} Mid Intent, {k('blue')} next course, {k('dnp')} DNP")
         if drop:
             say(f"{len(drop)} to unqualify after 3 tries with no pickup")
         return {"calls": calls, "drop": drop}

@@ -1,4 +1,4 @@
-"""Ads Analyst agent: diagnoses each ad by cost per purple lead (not just cost per message) and turns the
+"""Ads Analyst agent: diagnoses each ad by cost per High Intent lead (not just cost per message) and turns the
 numbers into a few ranked changes with the steps to make them in Ads Manager. Read-only: it never
 changes a campaign. Numbers come from swarm/ads_analysis.py; Claude (if connected) ranks and explains."""
 from .. import config, llm, ads_analysis, meta_ads
@@ -22,7 +22,7 @@ def run(path=None, say=lambda *a: None, brief=None, phase="numbers", data=None):
             say("Meta isn't connected: using the labelled sample ads")
         a = ads_analysis.analyse(path)
         s = a["summary"]
-        say(f"₹{s['spend']:,} spent, {s['leads']} leads, ₹{s['cost_per_purple'] or '–'} per purple lead")
+        say(f"₹{s['spend']:,} spent, {s['leads']} leads, ₹{s['cost_per_purple'] or '–'} per High Intent lead")
         bd = a.get("breakdowns") or {}
         if bd:
             say("Also read: " + ", ".join(f"{len(v)} {k} segments" for k, v in bd.items()))
@@ -32,7 +32,7 @@ def run(path=None, say=lambda *a: None, brief=None, phase="numbers", data=None):
         for r in (a.get("audience") or [])[:1]:
             say(f"Audience: {r.get('gender', '')} {r.get('age', '')} costs ₹{r.get('cost_per_conv') or '–'} per chat")
         for ad in a["ads"][:3]:
-            say(f"{ad['name']}: ₹{ad['cost_per_purple'] or '–'} per purple lead"
+            say(f"{ad['name']}: ₹{ad['cost_per_purple'] or '–'} per High Intent lead"
                 + (f", click rate {ad['ctr']}%" if ad.get("ctr") else "")
                 + (f", ₹{ad['cost_per_conv']} per chat" if ad.get("cost_per_conv") else "")
                 + (f", frequency {ad['frequency']}" if ad.get("frequency") else ""))
@@ -47,8 +47,8 @@ def run(path=None, say=lambda *a: None, brief=None, phase="numbers", data=None):
         try:
             out = llm.ask_json(
                 "You are a Meta ads analyst for an Art of Living Happiness Program campaign in India. Ads send people to "
-                "WhatsApp; a volunteer calls them and grades them purple (will register), yellow (maybe) or unqualified. "
-                "The goal is more registrations per rupee, so judge ads by cost per purple lead, not cost per message. "
+                "WhatsApp; a volunteer calls them and grades them High Intent (will register; purple in the data), Mid Intent (maybe; yellow in the data) or unqualified. Say High Intent / Mid Intent, never the colour names. "
+                "The goal is more registrations per rupee, so judge ads by cost per High Intent lead, not cost per message. "
                 "Only recommend; never claim to have changed anything. Use only the numbers given. "
                 "Meta rules: no health claims (no 'cure', 'treat', 'anxiety-free').",
                 f"Summary: {a['summary']}\nAds: {table}\nAudience by age and gender: {(a.get('audience') or [])[:12]}\nOther breakdowns: { {k: v[:8] for k, v in (a.get('breakdowns') or {}).items()} }\nAd health: {a.get('health') or []}\nAd sets: {[{k: x.get(k) for k in ('name', 'daily_budget', 'optimization_goal', 'learning')} for x in a.get('adsets') or []]}\nBudget changes: {a.get('budget_changes') or []}\nRule-based suggestions: {[{k: r[k] for k in ('kind', 'title', 'why')} for r in recs]}\n"

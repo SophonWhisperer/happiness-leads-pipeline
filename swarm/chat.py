@@ -2,11 +2,13 @@
 the numbers (Meta results and breakdowns, lead grades, the latest Diagnose plan) pasted into the prompt.
 Claude can't change anything: it only reads that snapshot and answers."""
 import json, re
-from . import config, db, llm, ads_analysis, meta_ads, diagnose
+from . import config, db, llm, ads_analysis, meta_ads, diagnose, programs
 
 SYSTEM = ("You are the analyst for an Art of Living Happiness Program campaign in India run by Aparna. Meta ads send people to "
-          "WhatsApp; she calls them and colours them purple (will register), yellow (maybe), blue (another date), green (registered) "
-          "or unqualified. Program: Dec 3-6, online, Rs 3000 donation. Answer her question using ONLY the data snapshot given; "
+          "WhatsApp; she calls them and grades them High Intent (will register; stored as purple), Mid Intent (maybe; stored as yellow), "
+          "Next course high intent (wants a later date; stored as blue), Registered (green) "
+          "or unqualified. Always call the grades High Intent, Mid Intent and Next course high intent in answers, never purple/yellow/blue. "
+          "Rs 3000 donation. Answer her question using ONLY the data snapshot given; "
           "quote the numbers you rely on; if the data can't answer it, say what's missing. Be concise: short paragraphs or a few "
           "bullets, plain words, rupees as ₹. End with the one next action you'd take, if there is one. You can't change her ads; "
           "say where in Ads Manager she'd do it. No health claims in any ad copy you suggest. "
@@ -18,7 +20,9 @@ def snapshot(path=None):
         meta_ads.ensure_fresh(path)
     a = ads_analysis.analyse(path)
     keep = lambda d, ks: {k: d.get(k) for k in ks}
+    p = programs.for_path(path) or {}
     snap = {
+        "program": {"name": p.get("name"), "starts_on": p.get("starts_on")},  # each program has its own leads and ad account
         "today": a["today"],
         "summary": a["summary"],
         "ads": [keep(x, ("name", "status", "spend", "conversations", "cost_per_conv", "ctr", "frequency", "leads", "purple",
