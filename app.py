@@ -144,6 +144,12 @@ def _real_ads(p):
     except Exception:
         return []
 
+def _floor():
+    """The earliest date any program counts chats from. A chat started between this and the program's own date
+    still counts if they wrote again after it, unless they're already a lead in some program."""
+    days = [p.get("leads_from") for p in programs.every() if p.get("leads_from")]
+    return dt.datetime.fromisoformat(min(days)).astimezone() if days else None
+
 def program_for_ad(ad_ref, here):
     """The program whose Meta ads include the ad on this WhatsApp ad card. Stays with `here` (the program picked
     in the app) when its own ads match, when there's no card, or when `here` has no Meta ads to compare against yet
@@ -188,7 +194,7 @@ def fetch_whatsapp():
     another program's ad. Someone who asked about an earlier program comes back as a new lead, with that history."""
     here = programs.active()
     try:
-        found = wa_desktop.new_inquiries(_since(here), config.get("WA_STORE"))
+        found = wa_desktop.new_inquiries(_since(here), config.get("WA_STORE"), floor=_floor())
     except wa_desktop.FetchError as e:
         return {"error": str(e)}
     added, known, named, returning, elsewhere = [], 0, 0, 0, {}
@@ -207,6 +213,9 @@ def fetch_whatsapp():
                         c.execute("update leads set name=?, name_key=? where id=?", (f["name"], db.name_key(f["name"]), row["id"]))
                         named += 1
                     continue
+            if f.get("early") and programs.elsewhere(f["phone"], target["id"]):
+                known += 1  # an older chat that's already a lead in another program: just a reply there, not a new lead
+                continue
             lid, _ = db.add_lead(f["name"], f["phone"], f["message"], inquiry_at=f["at"], agent="whatsapp fetch")
             if f.get("ad_ref"):
                 with db.conn() as c:
