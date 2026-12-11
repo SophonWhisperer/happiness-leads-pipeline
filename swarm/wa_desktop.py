@@ -179,8 +179,10 @@ def to_dt(apple_seconds):
     utc = APPLE_EPOCH + dt.timedelta(seconds=float(apple_seconds or 0))
     return utc.replace(tzinfo=dt.timezone.utc).astimezone().replace(tzinfo=None)
 
-def new_inquiries(since, store_path=None, first_hour_msgs=3):
-    """Return [{name, phone, message, at}] for chats started by the other person after `since`."""
+def new_inquiries(since, store_path=None, first_hour_msgs=3, floor=None):
+    """Return [{name, phone, message, at}] for chats started by the other person after `since`.
+    With `floor` (earlier than since): also chats they started after `floor` and wrote in again after
+    `since`, so someone who first messaged a day before a program's start date and follows up isn't missed."""
     store = find_store(store_path)
     lids, _ = lid_map(store)
     names = name_map(store)
@@ -191,13 +193,15 @@ def new_inquiries(since, store_path=None, first_hour_msgs=3):
         cols = {r[1] for r in c.execute("pragma table_info(ZWAMESSAGE)")}
         if not {"ZCHATSESSION", "ZISFROMME", "ZTEXT", "ZMESSAGEDATE"} <= cols:
             raise FetchError("This WhatsApp version stores chats differently; send the error to Claude to adapt the fetcher.")
-        since_s = (since.astimezone(dt.timezone.utc).replace(tzinfo=None) - APPLE_EPOCH).total_seconds()
+        secs = lambda t: (t.astimezone(dt.timezone.utc).replace(tzinfo=None) - APPLE_EPOCH).total_seconds()
+        since_s = secs(since)
+        floor_s = min(secs(floor), since_s) if floor else since_s
         chats = c.execute("""
             select s.Z_PK id, s.ZCONTACTJID jid, s.ZPARTNERNAME name,
-                   min(m.ZMESSAGEDATE) first_at
+                   min(m.ZMESSAGEDATE) first_at, max(case when m.ZISFROMME=0 then m.ZMESSAGEDATE end) last_them
             from ZWACHATSESSION s join ZWAMESSAGE m on m.ZCHATSESSION = s.Z_PK
             where (s.ZCONTACTJID like '%@s.whatsapp.net' or s.ZCONTACTJID like '%@lid')
-            group by s.Z_PK having first_at > ?""", (since_s,)).fetchall()
+            group by s.Z_PK having first_at > ? and (first_at > ? or last_them > ?)""", (floor_s, since_s, since_s)).fetchall()
         out = []
         for ch in chats:
             msgs = c.execute("""select Z_PK pk, ZISFROMME me, ZTEXT text, ZMESSAGEDATE at from ZWAMESSAGE
@@ -212,7 +216,8 @@ def new_inquiries(since, store_path=None, first_hour_msgs=3):
             phone = lids.get(jid) if jid.endswith("@lid") else jid.split("@")[0]
             name = real_name(ch["name"]) or names.get(jid) or names.get(jid.split("@")[0]) or (names.get(phone) if phone else None) or ""
             out.append({"name": name, "phone": phone or "", "lid": jid if jid.endswith("@lid") else None,
-                        "message": " / ".join(texts), "ad_ref": ad_ref, "at": to_dt(first).isoformat(timespec="minutes")})
+                        "message": " / ".join(texts), "ad_ref": ad_ref, "at": to_dt(first).isoformat(timespec="minutes"),
+                        "early": first <= since_s})  # started before `since`, counted because they wrote again
         return sorted(out, key=lambda x: x["at"])
     finally:
         c.close()
