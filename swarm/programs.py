@@ -1,7 +1,7 @@
 """Programs: each course you run leads for (OMBW Dec 3-6, the Dec 17-20 Offline program, ...).
 
 Every program keeps its own leads database, so its Calls list, All leads board, numbers and
-Strategic insights start fresh. A program also has its own Meta ad account and start date.
+Strategic insights start fresh. A program also has its own Meta campaigns and start date (all programs share one ad account).
 The list lives in data/programs.json (not in git). Which program a request is about comes from the
 picker in the app (sent as the X-Program header) and is held per request thread, so two people
 looking at different programs at the same time don't mix them up.
@@ -18,7 +18,7 @@ _local = threading.local()
 
 # What every program can say about itself. Everything the app writes for a program (call lines, the Grader's
 # rules, ad suggestions, the chat) comes from these, never from text about one particular batch.
-FIELDS = {"name": "", "course": "Happiness Program", "ad_account": "", "campaigns": [], "leads_from": "", "ads_from": "", "starts_on": "", "ends_on": "",
+FIELDS = {"name": "", "course": "Happiness Program", "campaigns": [], "leads_from": "", "ads_from": "", "starts_on": "", "ends_on": "",
           "donation": None, "format": "online", "venue": "", "batches": [], "pitch": ""}
 
 # The two programs that existed when programs were added. Filled in under any field the saved file lacks.
@@ -34,8 +34,7 @@ KNOWN = {
 
 def _defaults():
     # Everything before programs existed belongs to OMBW Dec 3-6 and stays in data/leads.db.
-    old = {**KNOWN["ombw-dec-3-6"], "id": "ombw-dec-3-6",
-           "ad_account": (config.get("META_AD_ACCOUNT") or "").replace("act_", "").strip()}
+    old = {**KNOWN["ombw-dec-3-6"], "id": "ombw-dec-3-6"}
     return {"current": "offline-dec-17-20", "programs": [old, {**KNOWN["offline-dec-17-20"], "id": "offline-dec-17-20"}]}
 
 def _fill(p):
@@ -97,10 +96,16 @@ def clean_account(v):
     return (v or "").replace("act_", "").strip()
 
 def ad_account(path=None):
-    p = for_path(path)
-    if p is not None:
-        return (p.get("ad_account") or "").replace("act_", "").strip()
-    return (config.get("META_AD_ACCOUNT") or "").replace("act_", "").strip()
+    """The one Meta ad account every program runs from: META_AD_ACCOUNT in settings.env."""
+    return clean_account(config.get("META_AD_ACCOUNT"))
+
+def rest_owner():
+    """The program that unticked campaigns count for: the newest one (latest start date) with none ticked,
+    so a new program picks up its campaign on its own and older ones don't count it twice."""
+    free = [p for p in every() if not p.get("campaigns")]
+    if not free:
+        return None
+    return max(free, key=lambda p: (p.get("starts_on") or "", p.get("leads_from") or ""))["id"]
 
 def course_start(path=None):
     """This program's start date, or None if it isn't set yet."""
@@ -126,7 +131,7 @@ def _resync(p):
             pass
 
 def save(body):
-    """Add a program, or change one (name, dates, Meta ad account), and optionally make it the current one."""
+    """Add a program, or change one (name, dates, Meta campaigns), and optionally make it the current one."""
     d = load()
     name = (body.get("name") or "").strip()
     pid = body.get("id")
@@ -150,11 +155,6 @@ def save(body):
             if v and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", v):
                 raise ValueError(f"{k.replace('_', ' ')} must be a date like 2026-12-17")
             p[k] = v
-    if "ad_account" in body:
-        v = re.sub(r"\D", "", (body["ad_account"] or "").replace("act_", ""))
-        if v != p.get("ad_account"):
-            _resync(p)
-        p["ad_account"] = v
     for k in ("venue", "pitch", "course"):
         if k in body:
             p[k] = (body[k] or "").strip()[:400]
@@ -169,9 +169,8 @@ def save(body):
     if isinstance(body.get("campaigns"), list):
         camps = [str(x) for x in body["campaigns"] if re.fullmatch(r"\d+", str(x))]
         if sorted(camps) != sorted(p.get("campaigns") or []):
-            for o in d["programs"]:  # the programs sharing this ad account split its campaigns differently now
-                if o is p or clean_account(o.get("ad_account")) == clean_account(p.get("ad_account")):
-                    _resync({**o, "db": o.get("db") or KNOWN.get(o["id"], {}).get("db", "")})
+            for o in d["programs"]:  # every program shares the one ad account, so they all split it differently now
+                _resync({**o, "db": o.get("db") or KNOWN.get(o["id"], {}).get("db", "")})
         p["campaigns"] = camps
     if body.get("make_current"):
         d["current"] = p["id"]
