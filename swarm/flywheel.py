@@ -45,7 +45,7 @@ def actions_for(recs, ads):
         elif t.startswith("Pause or replace") and named:
             steps(f"Pause {q(named[0])}", f"{AM} → Ads → find {q(named[0])} → switch the toggle off. Its spend moves to your other ads in the same ad set.")
             creative("Draft a replacement", named[0])
-        elif "brings purple leads cheapest" in t and named:
+        elif "brings High Intent leads cheapest" in t and named:
             steps("Give it more budget", f"{AM} → Ad sets → the ad set with {q(named[0])} → raise its daily budget by up to 20%. "
                   f"If it shares an ad set with weaker ads, duplicate {q(named[0])} into its own ad set.")
             creative("Make 3 variations of it", named[0], "variations")
@@ -81,7 +81,7 @@ def actions_for(recs, ads):
                   "Rising cost to reach people usually means the same small group is seeing your ads again and again.")
         elif "cheapest audience" in t:
             steps("Target more of it", f"{AM} → Ad sets → Duplicate your best ad set → Audience → set the age and gender named here → ₹100/day → Publish. "
-                  "Keep the original running so you can compare cost per purple lead after 3 days.")
+                  "Keep the original running so you can compare cost per High Intent lead after 3 days.")
         elif r.get("steps"):
             label = ("Exclude it" if re.search(r"cut back|Cut ", t) else "Target more of it" if "cheapest" in t else "Show me the steps")
             steps(label, r["steps"])
@@ -119,7 +119,7 @@ def _concepts(target, best, worries, mode, say):
                 "(no cure, heal, treat, anxiety, depression, guarantees). Never invent numbers or testimonials. Plain, warm words.",
                 f"Mode: {'3 variations of the best ad' if mode == 'variations' else 'replace a tiring ad'}.\n"
                 f"Ad to {'vary' if mode == 'variations' else 'replace'}: {json.dumps(target, ensure_ascii=False)}\n"
-                f"Best ad by purple leads: {json.dumps(best, ensure_ascii=False)}\n"
+                f"Best ad by High Intent leads: {json.dumps(best, ensure_ascii=False)}\n"
                 f"Top worries leads raise on calls: {worries}\n"
                 "Return {\"concepts\": [3 x {\"name\": 2-4 words, \"answers\": which worry or idea it answers (short), "
                 "\"headline\": <=7 words for the image, \"sub\": <=12 words, \"primary_text\": <=40 words, "
@@ -151,14 +151,14 @@ def _run(job, path):
     say = lambda text, ok=None: (job["log"].append({"t": round(time.time() - job["t0"], 1), "text": text, "ok": ok}), time.sleep(PACE))
     try:
         from . import ads_analysis
-        say("Reading which ads bring purple leads (from the ad card on each WhatsApp chat)")
+        say("Reading which ads bring High Intent leads (from the ad card on each WhatsApp chat)")
         a = ads_analysis.analyse(path)
         ads = a["ads"]
         target = next((x for x in ads if x["name"] == job["ad"]), None)
         ranked = sorted([x for x in ads if x.get("exact_purple")], key=lambda x: x["cost_per_purple"] or 1e9)
         best = ranked[0] if ranked else (ads[0] if ads else None)
         if best:
-            say(f"Best ad: “{best['name']}”, {best.get('exact_purple', best['purple'])} purple at ₹{best['cost_per_purple'] or '–'} each")
+            say(f"Best ad: “{best['name']}”, {best.get('exact_purple', best['purple'])} High Intent at ₹{best['cost_per_purple'] or '–'} each")
         say("Reading what leads worry about on calls")
         c = insights.counts(path)
         worries = [k for k, _ in c["worries"][:3]] or ["Unsure about online format", "Price / donation"]
@@ -227,7 +227,7 @@ def phrase_map(ads):
     return out
 
 def tracking(ads, path=None):
-    """Each approved draft: is it live, its leads and purples (matched by its opening message), vs the ad it replaces."""
+    """Each approved draft: is it live, its leads and High Intent leads (matched by its opening message), vs the ad it replaces."""
     items = _load()
     if not items:
         return []
@@ -258,13 +258,13 @@ def tracking(ads, path=None):
             start_day = dt.date.fromisoformat(first[:10]) if first else today
             due = start_day + dt.timedelta(days=CHECK_DAYS)
             if today < due:
-                row["status"] = f"Live: {len(mine)} lead{'s' if len(mine) != 1 else ''}, {purple} purple so far. Verdict on {due:%b %-d}."
+                row["status"] = f"Live: {len(mine)} lead{'s' if len(mine) != 1 else ''}, {purple} High Intent so far. Verdict on {due:%b %-d}."
             elif cpp and row["old_cost_per_purple"]:
                 better = cpp < row["old_cost_per_purple"]
-                row["status"] = (f"₹{cpp} per purple vs ₹{row['old_cost_per_purple']} for “{d['replaces']}”: "
+                row["status"] = (f"₹{cpp} per High Intent vs ₹{row['old_cost_per_purple']} for “{d['replaces']}”: "
                                  + ("it's winning. Move the old ad's budget here." if better else "the old ad still does better. Try the next draft."))
                 row["winner"] = better
             else:
-                row["status"] = f"{len(mine)} leads, {purple} purple in {CHECK_DAYS}+ days" + ("" if purple else ": not working yet, try another draft.")
+                row["status"] = f"{len(mine)} leads, {purple} High Intent in {CHECK_DAYS}+ days" + ("" if purple else ": not working yet, try another draft.")
         out.append(row)
     return out

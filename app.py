@@ -14,10 +14,15 @@ ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 from swarm import config, db
 from swarm.agents import triage
-from swarm import wa_desktop, meta_ads, ads_analysis, suggest, diagnose, chat, flywheel
+from swarm import wa_desktop, meta_ads, ads_analysis, suggest, diagnose, chat, flywheel, programs
 
-DBS = {"live": str(ROOT / "data" / "leads.db"), "replay": str(ROOT / "data" / "replay.db")}
-config.DB_PATH = DBS["live"]
+class _Dbs(dict):
+    """"live" is the database of the program picked in the app (each program has its own); "replay" is the demo re-run."""
+    def __getitem__(self, k):
+        return programs.active()["path"] if k == "live" else dict.__getitem__(self, k)
+
+DBS = _Dbs(live=str(ROOT / "data" / "leads.db"), replay=str(ROOT / "data" / "replay.db"))
+config.DB_PATH = str(ROOT / "data" / "leads.db")  # OMBW Dec 3-6, the first program
 REPLAY = {"proc": None}
 
 COLUMNS = [  # board columns, left to right, in Aparna's words
@@ -54,7 +59,7 @@ def board(which):
         return {"empty": True}
     with db.conn(path) as c:
         leads = [dict(r) for r in c.execute(
-            "select id,name,phone,state,verdict,human_verdict,call_remarks,batch,inquiry_at,ad_message,attempts,reason"
+            "select id,name,phone,state,verdict,human_verdict,call_remarks,batch,inquiry_at,ad_message,attempts,reason,past"
             " from leads order by inquiry_at desc")]
         last = c.execute("select max(at) from events").fetchone()[0]
         recent = [dict(r) for r in c.execute(
@@ -63,7 +68,12 @@ def board(which):
     clock = (last or db.now())[:16] if which == "replay" else db.now()[:16]
     day = clock[:10]
     meta = meta_spend_until(day, path) if which == "live" else None
-    spend, daily = meta or budget_until(day)  # Meta's real spend when connected, else the sheet's budget
+    if meta:
+        spend, daily = meta  # Meta's real spend
+    elif which == "live" and programs.active()["db"] != "leads.db":
+        spend, daily = 0, {}  # a newer program shows no spend until its Meta ad account is pulled
+    else:
+        spend, daily = budget_until(day)  # the first program's budget sheet
     purple = sum(1 for l in leads if l["verdict"] == "purple" or l["state"] == "registered")
     reg = sum(1 for l in leads if l["state"] == "registered")
     called = sum(1 for l in leads if l["state"] not in ("new", "screened", "ready_to_call", "duplicate"))
@@ -77,7 +87,7 @@ def board(which):
     for c in cols:
         if c["title"] == "Did not pick":
             c["leads"].sort(key=lambda l: l["inquiry_at"] or "")  # when they first messaged
-    return {"which": which, "clock": clock, "columns": cols, "recent": recent,
+    return {"which": which, "clock": clock, "columns": cols, "recent": recent, "program": programs.active()["name"],
             "replay_running": bool(REPLAY["proc"] and REPLAY["proc"].poll() is None),
             "metrics": {"leads": len(leads), "called": called, "purple": purple, "registered": reg,
                         "spend": round(spend), "cost_per_lead": round(spend / len(leads)) if leads else None,
@@ -107,6 +117,7 @@ def paste_leads(text):
         name, msg = (parts[0] if parts else ""), " / ".join(parts[1:])
         lid, new = db.add_lead(name, m.group(2), msg, agent="you (pasted)")
         if new:
+            carry_past(lid, m.group(2), programs.active())
             _enqueue(lid, "you (pasted)")
             added.append({"id": lid, "name": name, "state": db.get(lid)["state"]})
         else:
@@ -119,49 +130,113 @@ def _enqueue(lid, agent):
     if db.get(lid)["state"] == "screened":
         db.move(lid, "ready_to_call", "orchestrator", next_action_at=db.now())
 
-def fetch_whatsapp():
-    since = dt.datetime.fromisoformat(config.get("FETCH_SINCE", "2026-11-15")).astimezone()
+def _since(p):
+    """Only chats that start on or after the program's leads-from date count, so older chats on a
+    WhatsApp number (customers, friends) never turn into leads."""
+    return dt.datetime.fromisoformat(p.get("leads_from") or config.get("FETCH_SINCE", "2026-11-15")).astimezone()
+
+def _real_ads(p):
+    if not Path(p["path"]).exists():
+        return []
     try:
-        found = wa_desktop.new_inquiries(since, config.get("WA_STORE"))
+        with db.conn(p["path"]) as c:
+            return [dict(r) for r in c.execute("select * from ads where sample=0")]
+    except Exception:
+        return []
+
+def program_for_ad(ad_ref, here):
+    """The program whose Meta ads include the ad on this WhatsApp ad card. Stays with `here` (the program picked
+    in the app) when its own ads match, when there's no card, or when `here` has no Meta ads to compare against yet
+    (a creative reused from an older program mustn't pull a new lead back into it)."""
+    mine = _real_ads(here)
+    if not ad_ref or not mine or ads_analysis.best_ad(ad_ref, mine):
+        return here
+    for p in programs.every():
+        if p["id"] != here["id"]:
+            ads = _real_ads(p)
+            if ads and ads_analysis.best_ad(ad_ref, ads):
+                return p
+    return here
+
+GRADE_WORD = {"purple": "High Intent", "yellow": "Mid Intent", "blue": "Next course high intent", "low": "Unqualified",
+              "spam": "Spam", "repeater": "Repeater", "dnp": "DNP"}
+
+def past_line(p, l):
+    """One line about what happened when this person asked about an earlier program."""
+    grade = "Registered" if l["state"] == "registered" else GRADE_WORD.get(l["verdict"] or ("dnp" if l["state"] == "dnp" else ""), "not graded")
+    last = (l.get("call_remarks") or "").split(" ----- ")[0].split(" || ")[0].strip()
+    when = (l.get("inquiry_at") or "")[:10]
+    return f"Asked about {p['name']}" + (f" on {when}" if when else "") + f" · {grade}" + (f" · last note: {last[:160]}" if last else "")
+
+def carry_past(lid, phone, here):
+    """A returning lead: note their history from other programs on the new card, and close their old card
+    so nobody calls them twice. Their old program's numbers keep their grade."""
+    past = programs.elsewhere(phone, here["id"])
+    if not past:
+        return
+    with db.conn(here["path"]) as c:
+        c.execute("update leads set past=? where id=?", (" / ".join(past_line(p, l) for p, l in past), lid))
+    for p, l in past:
+        if l["state"] in db.TERMINAL:
+            continue
+        with db.conn(p["path"]) as c:
+            c.execute("update leads set state='closed', next_action_at=null, updated_at=? where id=?", (db.now(), l["id"]))
+            db.log(c, l["id"], "you (moved)", l["state"], "closed", {"why": f"now a lead for {here['name']}"})
+
+def fetch_whatsapp():
+    """New WhatsApp chats -> leads of the program picked in the app, unless the ad card shows they tapped
+    another program's ad. Someone who asked about an earlier program comes back as a new lead, with that history."""
+    here = programs.active()
+    try:
+        found = wa_desktop.new_inquiries(_since(here), config.get("WA_STORE"))
     except wa_desktop.FetchError as e:
         return {"error": str(e)}
-    added, known, named = [], 0, 0
+    added, known, named, returning, elsewhere = [], 0, 0, 0, {}
     for f in found:
         if not f["phone"]:
             f["phone"] = "lid:" + f["lid"].split("@")[0]
-        with db.conn() as c:
-            row = c.execute("select id, name from leads where phone=?", (db.norm_phone(f["phone"]),)).fetchone()
-            if row:
-                known += 1
-                if f.get("ad_ref"):  # the ad card, for leads fetched before the app could read it
-                    c.execute("update leads set ad_ref=? where id=? and (ad_ref is null or ad_ref='')", (f["ad_ref"], row["id"]))
-                if f["name"] and not wa_desktop.real_name(row["name"]):  # fill names missing (or just a number) from earlier fetches
-                    c.execute("update leads set name=?, name_key=? where id=?", (f["name"], db.name_key(f["name"]), row["id"]))
-                    named += 1
-                continue
-        lid, _ = db.add_lead(f["name"], f["phone"], f["message"], inquiry_at=f["at"], agent="whatsapp fetch")
-        if f.get("ad_ref"):
+        target = program_for_ad(f.get("ad_ref"), here)
+        with programs.using(target["id"]):
             with db.conn() as c:
-                c.execute("update leads set ad_ref=? where id=?", (f["ad_ref"], lid))
-        _enqueue(lid, "whatsapp fetch")
-        added.append({"id": lid, "name": f["name"], "state": db.get(lid)["state"]})
-    return {"added": added, "already_known": known, "named": named, "checked": len(found)}
+                row = c.execute("select id, name from leads where phone=?", (db.norm_phone(f["phone"]),)).fetchone()
+                if row:
+                    known += 1
+                    if f.get("ad_ref"):  # the ad card, for leads fetched before the app could read it
+                        c.execute("update leads set ad_ref=? where id=? and (ad_ref is null or ad_ref='')", (f["ad_ref"], row["id"]))
+                    if f["name"] and not wa_desktop.real_name(row["name"]):  # fill names missing (or just a number) from earlier fetches
+                        c.execute("update leads set name=?, name_key=? where id=?", (f["name"], db.name_key(f["name"]), row["id"]))
+                        named += 1
+                    continue
+            lid, _ = db.add_lead(f["name"], f["phone"], f["message"], inquiry_at=f["at"], agent="whatsapp fetch")
+            if f.get("ad_ref"):
+                with db.conn() as c:
+                    c.execute("update leads set ad_ref=? where id=?", (f["ad_ref"], lid))
+            if programs.elsewhere(f["phone"], target["id"]):
+                returning += 1
+            carry_past(lid, f["phone"], target)
+            _enqueue(lid, "whatsapp fetch")
+            if target["id"] == here["id"]:
+                added.append({"id": lid, "name": f["name"], "state": db.get(lid)["state"]})
+            else:
+                elsewhere[target["name"]] = elsewhere.get(target["name"], 0) + 1
+    return {"added": added, "already_known": known, "named": named, "checked": len(found),
+            "returning": returning, "elsewhere": elsewhere, "program": here["name"]}
 
-CARDS = {"at": 0}
+CARDS = {}
 
 def refresh_ad_cards(every=600):
     """Re-read the ad card on each WhatsApp chat (which ad the lead tapped) for leads that don't have one yet.
-    Adds no leads; runs at most every 10 minutes; quietly skipped where WhatsApp for Mac isn't there."""
+    Adds no leads; runs at most every 10 minutes per program; quietly skipped where WhatsApp for Mac isn't there."""
     import time
-    if time.time() - CARDS["at"] < every:
+    here = programs.active()
+    if time.time() - CARDS.get(here["id"], 0) < every:
         return
-    CARDS["at"] = time.time()
+    CARDS[here["id"]] = time.time()
     try:
-        since = dt.datetime.fromisoformat(config.get("FETCH_SINCE", "2026-11-15")).astimezone()
-        found = [f for f in wa_desktop.new_inquiries(since, config.get("WA_STORE")) if f.get("ad_ref")]
+        found = [f for f in wa_desktop.new_inquiries(_since(here), config.get("WA_STORE")) if f.get("ad_ref")]
     except Exception:
         return
-    with db.conn() as c:
+    with db.conn(here["path"]) as c:
         for f in found:
             phone = f["phone"] or ("lid:" + f["lid"].split("@")[0] if f.get("lid") else None)
             if phone:
@@ -175,7 +250,7 @@ def today():
     end = dt.datetime.now().replace(hour=23, minute=59).isoformat(timespec="seconds")
     with db.conn() as c:
         rows = [dict(r) for r in c.execute(
-            "select id,name,phone,state,verdict,call_remarks,batch,inquiry_at,ad_message,attempts,next_action_at"
+            "select id,name,phone,state,verdict,call_remarks,batch,inquiry_at,ad_message,attempts,next_action_at,past"
             " from leads where state in (%s) order by inquiry_at" % ",".join("?" * (len(TO_CALL) + len(FOLLOW))),
             (*TO_CALL, *FOLLOW))]
     due = lambda r: not r["next_action_at"] or r["next_action_at"] <= end
@@ -354,6 +429,42 @@ def edit_lead(which, lid, body):
         db.log(c, lid, "you (edited)", l["state"], l["state"], shown)
     return {"ok": True, "changed": [k for k in shown]}
 
+WARM = ("blue", "purple", "yellow")  # next-course high intent first: they asked for a later date
+
+def bring_over_list(src_id):
+    """Warm leads (High Intent, Mid Intent, Next course high intent) from another program that aren't in this one yet."""
+    here, src = programs.active(), programs.get(src_id)
+    if not src or src["id"] == here["id"] or not Path(src["path"]).exists():
+        return {"from": src and src["name"], "leads": []}
+    with db.conn(src["path"]) as c:
+        rows = [dict(r) for r in c.execute(
+            "select id,name,phone,state,verdict,call_remarks,inquiry_at from leads where verdict in (?,?,?)"
+            " and state not in ('registered','closed','spam','duplicate')"
+            " order by case verdict when 'blue' then 0 when 'purple' then 1 else 2 end, inquiry_at desc", WARM)]
+    with db.conn(here["path"]) as c:
+        have = {r[0] for r in c.execute("select phone from leads")}
+    return {"from": src["name"], "to": here["name"],
+            "leads": [{**r, "past": past_line(src, r)} for r in rows if r["phone"] not in have]}
+
+def bring_over(src_id, ids):
+    """Copy the chosen leads into this program's New list, with their history from the old program,
+    and close their old cards so they aren't called twice."""
+    here, src = programs.active(), programs.get(src_id)
+    if not src or src["id"] == here["id"]:
+        return {"error": "Pick another program to bring leads from."}
+    want = {int(i) for i in ids or []}
+    rows = [l for l in bring_over_list(src_id)["leads"] if l["id"] in want]
+    added = []
+    for l in rows:
+        with db.conn(src["path"]) as c:
+            msg = c.execute("select ad_message from leads where id=?", (l["id"],)).fetchone()[0]
+        lid, new = db.add_lead(l["name"], l["phone"], msg or "", agent=f"you (from {src['name']})")
+        if new:
+            carry_past(lid, l["phone"], here)
+            _enqueue(lid, "you (brought over)")
+            added.append(lid)
+    return {"added": len(added)}
+
 def start_replay(speed):
     if REPLAY["proc"] and REPLAY["proc"].poll() is None:
         REPLAY["proc"].terminate()
@@ -377,6 +488,7 @@ class H(BaseHTTPRequestHandler):
     def do_GET(self):
         u = urlparse(self.path)
         q = {k: v[0] for k, v in parse_qs(u.query).items()}
+        programs.use(self.headers.get("X-Program") or q.get("program"))  # the program picked in the app
         which = q.get("db", "live") if q.get("db") in DBS else "live"
         m = re.fullmatch(r"/creatives/([\w.-]+\.(png|jpg|jpeg|webp))", u.path)
         if m:  # her ad images, kept locally in data/creatives (not in git)
@@ -388,6 +500,10 @@ class H(BaseHTTPRequestHandler):
             return self.send((ROOT / "web" / "index.html").read_bytes(), ctype="text/html; charset=utf-8")
         if u.path == "/api/board":
             return self.send(board(which))
+        if u.path == "/api/programs":
+            return self.send({**programs.summary(), "active": programs.active()["id"]})
+        if u.path == "/api/bring_over":
+            return self.send(bring_over_list(q.get("from")))
         m = re.fullmatch(r"/api/lead/(\d+)", u.path)
         if m:
             return self.send(lead_detail(which, int(m.group(1))))
@@ -396,8 +512,8 @@ class H(BaseHTTPRequestHandler):
             refresh_ad_cards()
             if config.get("META_TOKEN"):
                 err = meta_ads.ensure_fresh()   # always Meta's own numbers, re-pulled when over 10 minutes old
-            else:
-                ads_analysis.ensure_sample()
+            elif programs.active()["db"] == "leads.db":
+                ads_analysis.ensure_sample()    # labelled sample ads, only for the first program
             at, _ = meta_ads.last_sync()
             return self.send({**ads_analysis.analyse(), "connected": bool(config.get("META_TOKEN")),
                               "sync_error": err, "last_sync": at})
@@ -425,6 +541,14 @@ class H(BaseHTTPRequestHandler):
         u = urlparse(self.path)
         n = int(self.headers.get("Content-Length") or 0)
         body = json.loads(self.rfile.read(n) or b"{}")
+        programs.use(self.headers.get("X-Program") or body.get("program"))
+        if u.path == "/api/programs":
+            try:
+                return self.send({"program": programs.save(body), **programs.summary()})
+            except ValueError as e:
+                return self.send({"error": str(e)}, 400)
+        if u.path == "/api/bring_over":
+            return self.send(bring_over(body.get("from"), body.get("ids")))
         if u.path == "/api/leads":
             return self.send(paste_leads(body.get("text", "")))
         if u.path == "/api/ads/sync":
@@ -467,15 +591,19 @@ class H(BaseHTTPRequestHandler):
         self.send({"error": "not found"}, 404)
 
 if __name__ == "__main__":
-    db.init(DBS["live"])
+    for p in programs.every():
+        db.init(p["path"])
     port = int(os.environ.get("PORT", 8000))
-    if config.get("META_TOKEN"):  # pull the latest ad numbers in the background on start
+    if config.get("META_TOKEN"):  # pull the latest ad numbers for each program in the background on start
         import threading
         def _bg():
-            try:
-                meta_ads.sync()
-            except Exception as e:
-                print("Meta sync skipped:", e)
+            for p in programs.every():
+                if not p.get("ad_account"):
+                    continue
+                try:
+                    meta_ads.sync(path=p["path"])
+                except Exception as e:
+                    print(f"Meta sync skipped for {p['name']}:", e)
         threading.Thread(target=_bg, daemon=True).start()
     print(f"Lead pipeline running at http://localhost:{port}")
     ThreadingHTTPServer(("127.0.0.1", port), H).serve_forever()

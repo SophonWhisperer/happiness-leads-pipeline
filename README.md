@@ -13,6 +13,15 @@ The app has three views:
 - **All leads**: the real pipeline as a board. Past leads are loaded with their final colour; paste new inquiries in the side panel.
 - **Replay**: the agents re-run two weeks of real inquiries (Nov 15 to 27) on a fast clock, so you can watch leads get called, graded and followed up.
 
+## Programs
+
+Leads are split by program (OMBW Dec 3-6, the Dec 17-20 Offline program, ...). Pick one at the top left; Calls, All leads, the numbers and Strategic insights then show only that program. Each program has its own database (`data/leads.db` is OMBW Dec 3-6, newer ones are `data/program-*.db`), its own Meta ad account and start date, all set under **Programs** (saved in `data/programs.json`, not in git). One `META_TOKEN` covers every ad account your Facebook login can see.
+
+- **Fetch new leads** puts new WhatsApp chats into the program on screen, counting only chats that start on or after that program's "count chats from" date. If the ad card shows they tapped another program's ad, they go there instead.
+- Someone who asked about an earlier program comes back as a new lead, with a line on their card saying what happened last time; their old card moves to Closed.
+- **Bring over warm leads** (Calls tab) copies High Intent, Mid Intent and Next course high intent leads from another program into New.
+- Grades are shown as High Intent (purple), Mid Intent (yellow) and Next course high intent (blue); the data still stores the colour names.
+
 ## Ads view
 
 Spend, ROI and lead quality per creative, next to a daily recommendations pane.

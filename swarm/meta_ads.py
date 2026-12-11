@@ -4,7 +4,7 @@ Needs META_TOKEN (scope ads_read only) and META_AD_ACCOUNT in settings.env. Noth
 change a campaign: it only calls GET endpoints of the Marketing API.
 """
 import json, urllib.request, urllib.parse, urllib.error, datetime as dt
-from . import config, db, net
+from . import config, db, net, programs
 
 API = "https://graph.facebook.com/v21.0"
 CONV = "onsite_conversion.messaging_conversation_started_7d"
@@ -113,12 +113,18 @@ def _pages(url, params):
 def _conv(r):
     return sum(int(float(a["value"])) for a in r.get("actions", []) if a["action_type"] == CONV)
 
-def sync(since="2026-11-15", until=None, path=None):
+NO_ACCOUNT = "This program has no Meta ad account yet. Add its ad account id under Programs (top left)."
+
+def sync(since=None, until=None, path=None, acct=None):
     """Pull everything the Ads tab and the Ads Analyst use, straight from Meta: results per ad per day,
     the same split by age and gender, each ad's creative, and each ad set's daily budget."""
-    token, acct = config.get("META_TOKEN"), (config.get("META_AD_ACCOUNT") or "").replace("act_", "").strip()
-    if not token or not acct:
-        raise AdsError("Meta isn't connected yet. Add META_TOKEN and META_AD_ACCOUNT to settings.env.")
+    token = config.get("META_TOKEN")
+    acct = (acct or programs.ad_account(path) or "").replace("act_", "").strip()  # each program has its own ad account
+    if not token:
+        raise AdsError("Meta isn't connected yet. Add META_TOKEN to settings.env.")
+    if not acct:
+        raise AdsError(NO_ACCOUNT)
+    since = since or programs.ads_from(path)
     until = until or dt.date.today().isoformat()
     init(path)
     base = {"access_token": token, "level": "ad", "time_increment": 1, "limit": 500, "filtering": EVERY_AD,
@@ -183,7 +189,7 @@ def last_sync(path=None):
         r = c.execute("select at, error from meta_sync where id=1").fetchone()
     return (r["at"], r["error"]) if r else (None, None)
 
-_FAIL = {"at": None, "error": None}  # last failed pull, so a blocked token isn't retried on every page load
+_FAIL = {}  # last failed pull per database, so a blocked token isn't retried on every page load
 RETRY_MINUTES = 10
 
 def _stale(msg, path=None):
@@ -196,19 +202,23 @@ def _stale(msg, path=None):
 def ensure_fresh(path=None, max_minutes=FRESH_MINUTES):
     """Pull from Meta if the last pull is older than max_minutes. Returns an error message, or None."""
     if not config.get("META_TOKEN"):
-        return "Meta isn't connected yet. Add META_TOKEN and META_AD_ACCOUNT to settings.env."
+        return "Meta isn't connected yet. Add META_TOKEN to settings.env."
+    if not programs.ad_account(path):
+        return NO_ACCOUNT
+    key = str(path or getattr(db.ACTIVE, "path", None) or config.DB_PATH)
+    fail = _FAIL.setdefault(key, {"at": None, "error": None})
     at, _ = last_sync(path)
     if at and max_minutes and dt.datetime.fromisoformat(at) > dt.datetime.now() - dt.timedelta(minutes=max_minutes):
         return None
-    if max_minutes and _FAIL["at"] and _FAIL["at"] > dt.datetime.now() - dt.timedelta(minutes=RETRY_MINUTES):
-        return _stale(_FAIL["error"], path)
+    if max_minutes and fail["at"] and fail["at"] > dt.datetime.now() - dt.timedelta(minutes=RETRY_MINUTES):
+        return _stale(fail["error"], path)
     try:
         sync(path=path)
-        _FAIL.update(at=None, error=None)
+        fail.update(at=None, error=None)
         return None
     except AdsError as e:
         msg = str(e)
     except Exception as e:  # no internet, Meta down: keep showing the last numbers
         msg = f"Couldn't reach Meta ({e.__class__.__name__})."
-    _FAIL.update(at=dt.datetime.now(), error=msg)
+    fail.update(at=dt.datetime.now(), error=msg)
     return _stale(msg, path)
