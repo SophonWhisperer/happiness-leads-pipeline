@@ -36,6 +36,35 @@ The **Fetch new leads** button reads the WhatsApp Business app for Mac (`swarm/w
 
 First time only: install WhatsApp Business from the Mac App Store and link it to the ad number. If macOS blocks the read, turn on Terminal under System Settings → Privacy & Security → Full Disk Access.
 
+## Sharing the app with collaborators (Tailscale, free)
+
+The app stays on your Mac (it needs your WhatsApp and Claude Code). Tailscale gives the people you invite a
+private link to it. Nobody else on the internet can reach it, and no domain is needed.
+
+**On your Mac, once**
+1. Install Tailscale from https://tailscale.com/download and sign in.
+2. In Terminal, in this folder: `tailscale serve --bg 8000`
+   (App Store version: `/Applications/Tailscale.app/Contents/MacOS/Tailscale serve --bg 8000`).
+   If it asks you to turn on HTTPS, open the link it prints and click Enable. It prints your link, like
+   `https://aparnas-macbook.tail1234.ts.net`. It keeps serving after restarts; `tailscale serve reset` stops it.
+3. Share the Mac: https://login.tailscale.com/admin/machines → your Mac → ⋯ → Share → enter each
+   collaborator's email. They can reach this Mac and nothing else on your network.
+4. Optional: if you also open the app over Tailscale from your phone, add `OWNER_LOGIN=you@gmail.com`
+   (your Tailscale login) to settings.env so it knows that's you.
+
+**Each collaborator, once**
+1. Open the share email, install Tailscale, sign in (any Google/Microsoft/Apple account).
+2. Open your link. The app asks for their name once and remembers it on that browser.
+
+**Day to day**
+- Run `./run.sh` and keep the Mac awake (plugged in, or run `caffeinate -dis` in another Terminal tab).
+- On Calls, tap **I'm calling this** before you dial. Others see "Priya is on it" and the card greys out.
+  **Release** hands it back, **Take over** (tap twice) takes it. Logging a call claims an unclaimed lead.
+- **My leads** / **Not claimed** filters sit under the colour filter. Names also show on All leads cards and
+  in each lead's history.
+- Only you (on the Mac) can refresh from Meta, run the creative agent or the replay.
+- Their AI grading and chat run on your Claude plan.
+
 ## How it's built
 
 ```

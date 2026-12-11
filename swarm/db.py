@@ -61,6 +61,10 @@ def init(path=None):
         c.executescript(SCHEMA)
         if "ad_ref" not in {r[1] for r in c.execute("pragma table_info(leads)")}:
             c.execute("alter table leads add column ad_ref text")  # ad preview text from WhatsApp
+        cols = {r[1] for r in c.execute("pragma table_info(leads)")}
+        for col in ("claimed_by", "claimed_at"):  # who's calling this lead, when several people share the app
+            if col not in cols:
+                c.execute(f"alter table leads add column {col} text")
         if "past" not in {r[1] for r in c.execute("pragma table_info(leads)")}:
             c.execute("alter table leads add column past text")  # what happened when they asked about an earlier program
 
