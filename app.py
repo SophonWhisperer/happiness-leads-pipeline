@@ -8,7 +8,7 @@ Standard library only, so there is nothing to install beyond openpyxl for the sh
 import json, re, sys, subprocess, os, datetime as dt
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
-from urllib.parse import urlparse, parse_qs
+from urllib.parse import urlparse, parse_qs, unquote
 
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
@@ -54,7 +54,7 @@ def board(which):
         return {"empty": True}
     with db.conn(path) as c:
         leads = [dict(r) for r in c.execute(
-            "select id,name,phone,state,verdict,human_verdict,call_remarks,batch,inquiry_at,ad_message,attempts,reason"
+            "select id,name,phone,state,verdict,human_verdict,call_remarks,batch,inquiry_at,ad_message,attempts,reason,claimed_by"
             " from leads order by inquiry_at desc")]
         last = c.execute("select max(at) from events").fetchone()[0]
         recent = [dict(r) for r in c.execute(
@@ -175,7 +175,7 @@ def today():
     end = dt.datetime.now().replace(hour=23, minute=59).isoformat(timespec="seconds")
     with db.conn() as c:
         rows = [dict(r) for r in c.execute(
-            "select id,name,phone,state,verdict,call_remarks,batch,inquiry_at,ad_message,attempts,next_action_at"
+            "select id,name,phone,state,verdict,call_remarks,batch,inquiry_at,ad_message,attempts,next_action_at,claimed_by"
             " from leads where state in (%s) order by inquiry_at" % ",".join("?" * (len(TO_CALL) + len(FOLLOW))),
             (*TO_CALL, *FOLLOW))]
     due = lambda r: not r["next_action_at"] or r["next_action_at"] <= end
@@ -201,19 +201,25 @@ def say_line(r, kind):
 
 def suggestions():
     groups = suggest.dnp_suggestions(DBS["live"])
+    with db.conn(DBS["live"]) as c:
+        owner = dict(c.execute("select id, claimed_by from leads where claimed_by is not null").fetchall())
     for g in groups:
         for l in g["leads"]:
             l["say"] = say_line(l, "dnp")
+            l["claimed_by"] = owner.get(l["id"])
     return groups
 
 def stamp():
     n = dt.datetime.now()
     return n.strftime("%b %-d %-I:%M%p").replace("AM", "am").replace("PM", "pm")
 
-def record_call(lid, remarks, verdict, batch=None):
-    """Aparna logs a call she made. Same state machine and audit log as the AI caller will use."""
-    me = "you"
+def record_call(lid, remarks, verdict, batch=None, who=None):
+    """Someone logs a call they made. Same state machine and audit log as the AI caller will use.
+    The events log records who made it, and the lead becomes theirs if nobody had claimed it."""
+    me = who or "you"
     lead = db.get(lid)
+    if who and not lead["claimed_by"]:
+        claim("live", lid, who)
     note = f"{(remarks or '').strip()} || {stamp()}" if verdict != "dnp" else f"DNP {stamp()}" + (f" {remarks.strip()}" if remarks and remarks.strip() else "")
     merged = note + (" ----- " + lead["call_remarks"] if lead["call_remarks"] else "")
     if verdict == "registered":
@@ -233,7 +239,7 @@ def record_call(lid, remarks, verdict, batch=None):
         db.move(lid, "ready_to_call", me)
     if db.get(lid)["state"] in ("purple", "yellow", "blue"):
         db.move(lid, "follow_up", me)
-    db.move(lid, "calling", me, {"by": "Aparna"}, attempts=db.get(lid)["attempts"] + 1)
+    db.move(lid, "calling", me, {"by": who or "Aparna"}, attempts=db.get(lid)["attempts"] + 1)
     if verdict == "dnp":
         nxt = db.dnp_retry_at()  # off today's list, back on it 6 hours later
         db.move(lid, "dnp", me, {"remarks": note}, call_remarks=merged, next_action_at=nxt)
@@ -258,7 +264,7 @@ GRADES = ("purple", "yellow", "blue", "low")
 def _at10(days):
     return (dt.datetime.now() + dt.timedelta(days=days)).replace(hour=10, minute=0, second=0).isoformat(timespec="seconds")
 
-def override(which, lid, verdict):
+def override(which, lid, verdict, who=None):
     """A colour tap is her grade, so the card goes where that grade belongs:
     purple/yellow/blue -> Follow-up (on the usual 2/3-day clock unless a date is already set),
     unqualified -> Closed, spam -> Closed as spam. Registered cards only change colour."""
@@ -276,10 +282,10 @@ def override(which, lid, verdict):
                 to, nxt = "spam", None
         c.execute("update leads set human_verdict=?, verdict=?, state=?, next_action_at=?, updated_at=? where id=?",
                   (verdict, verdict, to, nxt, db.now(), lid))
-        db.log(c, lid, "you (override)", cur["state"], to, {"verdict": {"from": cur["verdict"], "to": verdict}})
+        db.log(c, lid, f"{who or 'you'} (override)", cur["state"], to, {"verdict": {"from": cur["verdict"], "to": verdict}})
     return {"ok": True, "state": to}
 
-def move_lead(which, lid, column, follow_on=None):
+def move_lead(which, lid, column, follow_on=None, who=None):
     if column not in MOVE_TO:
         raise ValueError(f"unknown column {column}")
     with db.conn(DBS[which]) as c:
@@ -298,7 +304,7 @@ def move_lead(which, lid, column, follow_on=None):
         verdict = "purple" if to == "registered" and not l["verdict"] else l["verdict"]
         c.execute("update leads set state=?, next_action_at=?, verdict=?, updated_at=? where id=?",
                   (to, nxt, verdict, db.now(), lid))
-        db.log(c, lid, "you (moved)", l["state"], to, {"column": column, **({"next": nxt[:10]} if nxt and to == "follow_up" else {})})
+        db.log(c, lid, f"{who or 'you'} (moved)", l["state"], to, {"column": column, **({"next": nxt[:10]} if nxt and to == "follow_up" else {})})
     return {"state": to}
 
 def picked_up_note(lead, note):
@@ -316,7 +322,7 @@ def grade_remarks(remarks):
         v = grader.rules_grade(remarks)["verdict"]
     return v if v in ("purple", "yellow", "blue", "low", "spam", "repeater") else "low"
 
-def edit_lead(which, lid, body):
+def edit_lead(which, lid, body, who=None):
     """Update a card with the latest: a new dated note on top, or fixes to name, remarks, batch, follow-up date."""
     with db.conn(DBS[which]) as c:
         l = c.execute("select * from leads where id=?", (lid,)).fetchone()
@@ -325,7 +331,7 @@ def edit_lead(which, lid, body):
         # Only a name fix rides along: the old remarks and retry date in the form are now out of date.
         note = body["note"].strip()
         v = grade_remarks(note)
-        r = record_call(lid, note, "not_lead" if v == "spam" else v, body.get("batch") or None)
+        r = record_call(lid, note, "not_lead" if v == "spam" else v, body.get("batch") or None, who)
         if "name" in body:
             edit_lead(which, lid, {"name": body["name"]})
         return {"ok": True, "changed": ["call_remarks"], "graded": v, "state": r["state"]}
@@ -351,8 +357,29 @@ def edit_lead(which, lid, body):
         shown = {k: v for k, v in changes.items() if k not in ("name_key", "updated_at")}
         if "call_remarks" in shown:
             shown["call_remarks"] = (body.get("note") or "").strip() or "remarks edited"
-        db.log(c, lid, "you (edited)", l["state"], l["state"], shown)
+        db.log(c, lid, f"{who or 'you'} (edited)", l["state"], l["state"], shown)
     return {"ok": True, "changed": [k for k in shown]}
+
+def claim(which, lid, who, release=False, force=False):
+    """Put a name on a lead before calling it, so nobody else calls the same person.
+    Taking a lead someone else holds needs force (the "Take over" button); anyone can release."""
+    with db.conn(DBS[which]) as c:
+        l = c.execute("select state, claimed_by from leads where id=?", (lid,)).fetchone()
+        if not l:
+            raise ValueError("no such lead")
+        if release:
+            new = None
+        else:
+            if not who:
+                raise ValueError("Tell the app your name first.")
+            if l["claimed_by"] and l["claimed_by"] != who and not force:
+                return {"ok": False, "claimed_by": l["claimed_by"], "error": f"{l['claimed_by']} is already on this lead."}
+            new = who
+        if new == l["claimed_by"]:
+            return {"ok": True, "claimed_by": new}
+        c.execute("update leads set claimed_by=?, claimed_at=? where id=?", (new, db.now() if new else None, lid))
+        db.log(c, lid, who or "you", l["state"], l["state"], {"claimed_by": {"from": l["claimed_by"], "to": new}})
+    return {"ok": True, "claimed_by": new}
 
 def start_replay(speed):
     if REPLAY["proc"] and REPLAY["proc"].poll() is None:
@@ -362,9 +389,24 @@ def start_replay(speed):
                                       env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     return {"started": True}
 
+OWNER_ONLY = ("/api/ads/sync", "/api/flywheel/run", "/api/flywheel/approve", "/api/replay")
+
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
+
+    def who(self):
+        """The name this person typed when they first opened the app (sent by the page on every request)."""
+        n = re.sub(r"\s+", " ", unquote(self.headers.get("X-Who") or "")).strip()[:40]
+        return n or None
+
+    def is_owner(self):
+        """On the Mac itself there's no Tailscale header, so that's Aparna. Through Tailscale, the
+        Tailscale-User-Login header says who it is (Tailscale sets it; a visitor can't fake it).
+        OWNER_LOGIN in settings.env lets her use her own phone or laptop over Tailscale too."""
+        login = (self.headers.get("Tailscale-User-Login") or "").strip().lower()
+        owners = {x.strip().lower() for x in (config.get("OWNER_LOGIN") or "").split(",") if x.strip()}
+        return not login or login in owners
 
     def send(self, obj, code=200, ctype="application/json"):
         body = obj if isinstance(obj, bytes) else json.dumps(obj, ensure_ascii=False, default=str).encode()
@@ -386,6 +428,9 @@ class H(BaseHTTPRequestHandler):
             return self.send({"error": "not found"}, 404)
         if u.path in ("/", "/index.html"):
             return self.send((ROOT / "web" / "index.html").read_bytes(), ctype="text/html; charset=utf-8")
+        if u.path == "/api/me":
+            tn = self.headers.get("Tailscale-User-Name") or ""
+            return self.send({"owner": self.is_owner(), "suggest": "" if "=?" in tn else tn.split(" ")[0]})
         if u.path == "/api/board":
             return self.send(board(which))
         m = re.fullmatch(r"/api/lead/(\d+)", u.path)
@@ -425,6 +470,8 @@ class H(BaseHTTPRequestHandler):
         u = urlparse(self.path)
         n = int(self.headers.get("Content-Length") or 0)
         body = json.loads(self.rfile.read(n) or b"{}")
+        if u.path in OWNER_ONLY and not self.is_owner():
+            return self.send({"error": "Only Aparna can do this. Ask her to run it from her Mac."}, 403)
         if u.path == "/api/leads":
             return self.send(paste_leads(body.get("text", "")))
         if u.path == "/api/ads/sync":
@@ -447,7 +494,7 @@ class H(BaseHTTPRequestHandler):
         m = re.fullmatch(r"/api/lead/(\d+)/call", u.path)
         if m:
             try:
-                return self.send(record_call(int(m.group(1)), body.get("remarks", ""), body["verdict"], body.get("batch")))
+                return self.send(record_call(int(m.group(1)), body.get("remarks", ""), body["verdict"], body.get("batch"), self.who()))
             except ValueError as e:
                 return self.send({"error": str(e)}, 400)
         m = re.fullmatch(r"/api/lead/(\d+)/(move|edit)", u.path)
@@ -455,15 +502,22 @@ class H(BaseHTTPRequestHandler):
             which = body.get("db") if body.get("db") in DBS else "live"
             try:
                 if m.group(2) == "move":
-                    return self.send(move_lead(which, int(m.group(1)), body["column"], body.get("follow_on")))
-                return self.send(edit_lead(which, int(m.group(1)), body))
+                    return self.send(move_lead(which, int(m.group(1)), body["column"], body.get("follow_on"), self.who()))
+                return self.send(edit_lead(which, int(m.group(1)), body, self.who()))
             except (ValueError, KeyError) as e:
                 return self.send({"error": str(e)}, 400)
         if u.path == "/api/replay":
             return self.send(start_replay(float(body.get("speed", 0.08))))
+        m = re.fullmatch(r"/api/lead/(\d+)/claim", u.path)
+        if m:
+            which = body.get("db") if body.get("db") in DBS else "live"
+            try:
+                return self.send(claim(which, int(m.group(1)), self.who(), bool(body.get("release")), bool(body.get("force"))))
+            except ValueError as e:
+                return self.send({"error": str(e)}, 400)
         m = re.fullmatch(r"/api/lead/(\d+)/override", u.path)
         if m:
-            return self.send(override(body.get("db", "live"), int(m.group(1)), body["verdict"]))
+            return self.send(override(body.get("db", "live"), int(m.group(1)), body["verdict"], self.who()))
         self.send({"error": "not found"}, 404)
 
 if __name__ == "__main__":
