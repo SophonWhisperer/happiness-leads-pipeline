@@ -36,7 +36,7 @@ def part_of_day(t):
 def counts(path=None):
     with db.conn(path) as c:
         leads = [dict(r) for r in c.execute(
-            "select id,state,verdict,call_remarks,inquiry_at,ad_message,attempts,next_action_at,ad_id from leads")]
+            "select id,state,verdict,call_remarks,inquiry_at,ad_message,attempts,next_action_at,ad_id from leads where state<>'not_lead'")]
     b = Counter(bucket(l) for l in leads)
     reached = [l for l in leads if bucket(l) in ("purple", "yellow", "blue", "registered", "unqualified")]
     def rate(group_fn):

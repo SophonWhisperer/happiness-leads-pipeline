@@ -185,11 +185,31 @@ def summary():
         if Path(p["path"]).exists():
             try:
                 with db.conn(p["path"]) as c:
-                    n = c.execute("select count(*) from leads").fetchone()[0]
+                    n = c.execute("select count(*) from leads where state<>'not_lead'").fetchone()[0]
             except Exception:
                 n = 0
         out.append({k: p.get(k) for k in FIELDS if k != "ads_from"} | {"id": p["id"], "leads": n})
     return {"programs": out, "current": d.get("current")}
+
+NOT_LEADS = "not_leads.json"
+
+def not_leads():
+    """Numbers marked "Not a lead" in any program: Fetch skips them everywhere."""
+    f = DATA / NOT_LEADS
+    try:
+        return set(json.loads(f.read_text())) if f.exists() else set()
+    except Exception:
+        return set()
+
+def set_not_lead(phone, on=True):
+    phone = db.norm_phone(phone)
+    if not phone:
+        return
+    with _lock:
+        have = not_leads()
+        have = have | {phone} if on else have - {phone}
+        DATA.mkdir(parents=True, exist_ok=True)
+        (DATA / NOT_LEADS).write_text(json.dumps(sorted(have)))
 
 def elsewhere(phone, pid):
     """This number's lead in the other programs, newest program first: [(program, lead row)]."""
@@ -200,7 +220,7 @@ def elsewhere(phone, pid):
             continue
         try:
             with db.conn(p["path"]) as c:
-                r = c.execute("select * from leads where phone=?", (phone,)).fetchone()
+                r = c.execute("select * from leads where phone=? and state<>'not_lead'", (phone,)).fetchone()
         except Exception:
             r = None
         if r:

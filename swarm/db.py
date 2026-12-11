@@ -24,8 +24,9 @@ TRANSITIONS = {
     "low":           {"closed"},
     "repeater":      {"closed", "follow_up"},              # past participants: send follow-up info
 }
-STATES = sorted(set(TRANSITIONS) | {s for v in TRANSITIONS.values() for s in v})
-TERMINAL = {"spam", "duplicate", "registered", "closed"}
+STATES = sorted(set(TRANSITIONS) | {s for v in TRANSITIONS.values() for s in v} | {"not_lead"})
+TERMINAL = {"spam", "duplicate", "registered", "closed", "not_lead"}
+NOT_LEAD = "not_lead"  # a friend or a wrong number: never an inquiry, so it's left out of every count
 
 SCHEMA = """
 create table if not exists leads(
