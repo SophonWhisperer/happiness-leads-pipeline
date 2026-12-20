@@ -305,9 +305,11 @@ details.more .lead{border:0;border-top:1px solid var(--line);border-radius:0;pad
   <span class="me" id="meBox"></span>
   <span class="out" id="fetchOut"></span>
   <button class="btn" id="fetchBtn" onclick="fetchWA()">Fetch new leads</button>
+  <button class="btn" id="sheetBtn" onclick="syncSheet()" hidden title="Adds new WhatsApp leads to this program's Google Sheet and reads its statuses and notes back">Sync to Google Sheet</button>
   <button class="btn" id="replayBtn" onclick="startReplay()" hidden>Run replay</button>
 </header>
 <section class="metrics" id="metrics"></section>
+<div class="hint" id="sheetNote" hidden style="padding:4px 16px"></div>
 <div id="filters" class="filters">
   <div class="seg small" id="colSeg"></div>
   <div class="seg small" id="typeSeg"></div>
@@ -445,7 +447,22 @@ async function loadPrograms(){const r=await fetch('/api/programs').then(r=>r.jso
   if(!PROG||!PROGS.some(p=>p.id===PROG)){PROG=r.current;return loadPrograms()}
   FACTS=r.facts||{};BATCHES=FACTS.batch_names&&FACTS.batch_names.length?FACTS.batch_names:['Morning','Evening'];
   document.getElementById('prog').innerHTML=PROGS.map(p=>`<option value="${esc(p.id)}" ${p.id===PROG?'selected':''}>${esc(p.name)}</option>`).join('');
-  document.getElementById('bringBtn').hidden=PROGS.length<2}
+  document.getElementById('bringBtn').hidden=PROGS.length<2;showSheet()}
+// A program kept in a Google Sheet: the sheet is the truth. Show the Sync button and a link to the sheet.
+function showSheet(st){const p=PROGS.find(x=>x.id===PROG)||{};const b=document.getElementById('sheetBtn');b.hidden=!p.sheet||DB==='replay';
+  const n=document.getElementById('sheetNote');if(!n)return;if(!p.sheet){n.hidden=true;return}n.hidden=false;
+  n.innerHTML=`Leads for ${esc(p.name)} live in the <a href="${esc(p.sheet)}" target="_blank" rel="noopener">Google Sheet</a>. Changes there come back here within a minute; changes here are written to the sheet.`+
+    (st&&st.error?` <b>Sheet problem:</b> ${esc(st.error)}`:st&&st.last?` <span class="hint">Last read ${esc(st.last)}.</span>`:'')}
+async function syncSheet(){
+  const b=document.getElementById('sheetBtn'),o=document.getElementById('fetchOut');b.disabled=true;o.textContent='Reading WhatsApp and the Google Sheet…';
+  const r=await fetch('/api/sheet/sync',{method:'POST',body:'{}'}).then(r=>r.json()).catch(()=>({error:'The app is not running.'}));
+  b.disabled=false;
+  if(r.error){o.textContent=r.error;return}
+  const f=r.fetch||{},pu=r.pulled||{},ps=r.pushed||{};
+  o.textContent=`${ps.added} new row${ps.added===1?'':'s'} added to the sheet`+(f.added?` (${f.added.length} new from WhatsApp)`:'')+` · ${pu.changed} lead${pu.changed===1?'':'s'} updated from the sheet`+
+    (pu.added?` · ${pu.added} typed into the sheet added here`:'')+(pu.unknown_status&&pu.unknown_status.length?` · statuses not understood: ${pu.unknown_status.join(', ')}`:'')+(f.error?` · WhatsApp: ${f.error}`:'');
+  if(VIEW==='today')loadToday();load()}
+function sheetErr(r){if(r&&r.sheet_error){const o=document.getElementById('fetchOut');o.textContent='Saved here, but not written to the Google Sheet: '+r.sheet_error}return r}
 function setProg(id){PROG=id;try{localStorage.setItem('program',id)}catch(e){}
   TODAY=null;DNPG=null;const bd=document.getElementById('board');if(bd)bd.dataset.html='';drawer.hidden=true;
   ['toCall','toFollow','toDnp'].forEach(x=>{const e=document.getElementById(x);if(e)e.innerHTML='<div class="empty">Loading…</div>'});
@@ -462,6 +479,7 @@ function progForm(p){const k=p.id||'new',v=x=>esc(p[x]??'');
   <label class="hint">Batches, one per line (name: time) <textarea id="pg-${k}-batches" rows="2" placeholder="Morning: 6:30-8:30am&#10;Evening: 6:30-8:30pm">${esc(bt)}</textarea></label>
   <label class="hint">Pitch: one or two lines callers and ads can use <textarea id="pg-${k}-pitch" rows="2" placeholder="What people get from it, in plain words. No health claims.">${v('pitch')}</textarea></label>
   <label class="hint">Count WhatsApp chats that start on or after <input type="date" id="pg-${k}-from" value="${v('leads_from')}"></label>
+  <label class="hint">Google Sheet link (optional). With one, the sheet is where this program's leads live: <b>Sync to Google Sheet</b> adds new leads as rows, and statuses and notes typed in the sheet come back to the app. <input id="pg-${k}-sheet" value="${v('sheet')}" placeholder="https://docs.google.com/spreadsheets/d/…"></label>
   ${p.id&&p.id===PROG?`<div class="hint">Meta campaigns for this program</div><div class="camps" id="pg-camps"><span class="hint">Loading campaigns…</span></div>`:p.id?'<div class="hint">To pick its Meta campaigns, switch to this program first.</div>':''}
   <div class="row"><button class="btn" onclick="saveProgram('${p.id||''}')">${p.id?'Save':'Add program'}</button>${p.id?`<span class="hint">${p.leads} leads</span>`:''}
   ${p.id?(p.id===CURRENT?'<span class="chip">Opens by default</span>':`<button class="btn ghost" onclick="saveProgram('${p.id}',true)">Open this one by default</button>`):''}</div></div>`}
@@ -482,7 +500,7 @@ function openPrograms(msg){
 async function saveProgram(id,makeCurrent){const k=id||'new',v=x=>document.getElementById(`pg-${k}-${x}`).value;
   const batches=v('batches').split('\n').map(l=>l.trim()).filter(Boolean).map(l=>{const i=l.indexOf(':');return i<0?{name:l,time:''}:{name:l.slice(0,i).trim(),time:l.slice(i+1).trim()}});
   const body={id:id||null,name:v('name'),course:v('course'),starts_on:v('start'),ends_on:v('end'),format:v('format'),donation:v('donation'),venue:v('venue'),
-    batches,pitch:v('pitch'),leads_from:v('from'),make_current:!!makeCurrent||!id};
+    batches,pitch:v('pitch'),leads_from:v('from'),sheet:v('sheet'),make_current:!!makeCurrent||!id};
   const cb=document.querySelectorAll('.pg-camp');if(id&&id===PROG&&cb.length)body.campaigns=[...cb].filter(c=>c.checked).map(c=>c.value);
   const r=await fetch('/api/programs',{method:'POST',body:JSON.stringify(body)}).then(r=>r.json());
   if(r.error){document.getElementById('pg-out').textContent=r.error;return}
@@ -523,13 +541,13 @@ function setView(v){VIEW=v;document.getElementById('swarmView').hidden=v!=='swar
   document.getElementById('todayView').hidden=v!=='today';document.getElementById('filters').hidden=v!=='today';document.getElementById('boardView').hidden=['today','ads','sugg','swarm'].includes(v);
   document.getElementById('suggView').hidden=v!=='sugg';document.getElementById('metrics').hidden=v==='ads'||v==='sugg'||v==='swarm';if(v==='sugg'){DB='live';loadSugg()}
   document.getElementById('adsView').hidden=v!=='ads';if(v==='ads'){DB='live';loadAds()}
-  document.getElementById('fetchBtn').hidden=v==='replay';document.getElementById('replayBtn').hidden=v!=='replay';
+  document.getElementById('fetchBtn').hidden=v==='replay';document.getElementById('replayBtn').hidden=v!=='replay';showSheet();
   if(v==='today'){DB='live';loadToday()} load()}
 function setDb(d){DB=d;setView(d);return;document.getElementById('tab-live').classList.toggle('on',d==='live');
   document.getElementById('tab-replay').classList.toggle('on',d==='replay');
   document.getElementById('replayBtn').hidden=d!=='replay';document.getElementById('addPanel').hidden=d!=='live';load()}
 async function load(){
-  const r=await fetch('/api/board?db='+DB).then(r=>r.json());
+  const r=await fetch('/api/board?db='+DB).then(r=>r.json());if(DB==='live')showSheet(r.sheet);
   if(r.empty){document.getElementById('board').innerHTML='<div class="empty">No replay yet. Press Run replay.</div>';
     document.getElementById('metrics').innerHTML='';document.getElementById('feed').innerHTML='';return}
   const m=r.metrics;
@@ -571,13 +589,13 @@ function colOf(l){const s=l.state;return s==='not_lead'?'Not a lead':s==='regist
 async function flushEdit(id,grade){
   if(drawer.hidden||drawer.dataset.id!=id||!document.getElementById('ed-note'))return true;
   const v=x=>document.getElementById(x).value;
-  const r=await fetch(`/api/lead/${id}/edit`,{method:'POST',body:JSON.stringify({db:DB,note:v('ed-note'),name:v('ed-name'),remarks:v('ed-remarks'),batch:ED_BATCH,next_on:v('ed-next'),grade:!!grade})}).then(r=>r.json());
+  const r=await fetch(`/api/lead/${id}/edit`,{method:'POST',body:JSON.stringify({db:DB,note:v('ed-note'),name:v('ed-name'),remarks:v('ed-remarks'),batch:ED_BATCH,next_on:v('ed-next'),grade:!!grade})}).then(r=>r.json()).then(sheetErr);
   if(r.error){document.getElementById('ed-out').textContent=r.error;return false}
   return r}
 async function moveTo(id,column){
   if(!await flushEdit(id))return;
   const fo=document.getElementById('ed-next');
-  const r=await fetch(`/api/lead/${id}/move`,{method:'POST',body:JSON.stringify({db:DB,column,follow_on:column==='Follow-up'&&fo&&fo.value?fo.value:null})}).then(r=>r.json());
+  const r=await fetch(`/api/lead/${id}/move`,{method:'POST',body:JSON.stringify({db:DB,column,follow_on:column==='Follow-up'&&fo&&fo.value?fo.value:null})}).then(r=>r.json()).then(sheetErr);
   if(r.error){alert(r.error);return}
   await load();if(VIEW==='sugg')loadSugg();if(!drawer.hidden&&drawer.dataset.id==id)openLead(id,`Moved to ${column}.`)}
 async function openLead(id,msg){
@@ -616,7 +634,7 @@ const backAt=t=>{if(!t)return'';const d=new Date(t),n=new Date(),tm=d.toLocaleTi
   return d.toDateString()===n.toDateString()?`at ${tm}`:`${new Date(n.getTime()+864e5).toDateString()===d.toDateString()?'tomorrow':dshort(t.slice(0,10))} at ${tm}`}
 async function override(id,v){
   if(!await flushEdit(id))return;
-  const r=await fetch(`/api/lead/${id}/override`,{method:'POST',body:JSON.stringify({db:DB,verdict:v})}).then(r=>r.json());
+  const r=await fetch(`/api/lead/${id}/override`,{method:'POST',body:JSON.stringify({db:DB,verdict:v})}).then(r=>r.json()).then(sheetErr);
   await load();if(VIEW==='sugg')loadSugg();openLead(id,`Marked ${COLOUR[v]}`+({follow_up:', moved to Follow-up.',closed:', moved to Closed.',spam:', moved to Closed.'}[r.state]||'.'))}
 // Suggestions: rule-based to-dos read from your own call notes (swarm/suggest.py).
 let DNP_SORT=(()=>{try{return localStorage.getItem('dnpSort')||'old'}catch(e){return'old'}})();
@@ -644,7 +662,7 @@ async function loadSugg(msg){
   </details>`).join('');
 }
 const sgRefresh=m=>VIEW==='today'?loadToday():loadSugg(m);
-async function sgDnp(id){const r=await fetch(`/api/lead/${id}/call`,{method:'POST',body:JSON.stringify({remarks:'',verdict:'dnp'})}).then(r=>r.json());
+async function sgDnp(id){const r=await fetch(`/api/lead/${id}/call`,{method:'POST',body:JSON.stringify({remarks:'',verdict:'dnp'})}).then(r=>r.json()).then(sheetErr);
   doneCard(id,`No pickup saved · back on your DNP list ${backAt(r.back_at)}`)}
 async function sgUnqualify(id){await fetch(`/api/lead/${id}/override`,{method:'POST',body:JSON.stringify({db:'live',verdict:'low'})});doneCard(id,'Unqualified · moved to Closed')}
 async function unqualifyAll(ids){for(const id of ids)await fetch(`/api/lead/${id}/override`,{method:'POST',body:JSON.stringify({db:'live',verdict:'low'})});sgRefresh(`Unqualified ${ids.length} leads. They're in Closed on All leads if you need one back.`)}
@@ -685,7 +703,7 @@ function setType(t){TYPE=t;renderToday()}
 function setSort(s){SORT=s;['old','new'].forEach(x=>document.getElementById('sort-'+x).classList.toggle('on',x===s));renderToday()}
 let DNPG=null;
 async function loadToday(){const [t,g]=await Promise.all([fetch('/api/today').then(r=>r.json()),fetch('/api/suggestions').then(r=>r.json())]);
-  TODAY=t;DNPG=g.groups;renderToday()}
+  TODAY=t;DNPG=g.groups;showSheet(t.sheet);renderToday()}
 function dnpCard(l,g){
   const ph=l.phone.startsWith('lid:')?'<span class="meta">Number hidden by WhatsApp</span>':`<a class="phone" href="tel:+91${esc(l.phone)}">+91 ${esc(l.phone.replace(/(\d{5})(\d{5})/,'$1 $2'))}</a>`;
   return `<article class="lead dnp${l.claimed_by&&l.claimed_by!==ME?' taken':''}" id="sg-${l.id}">${claimBar(l)}<div class="lhead"><div><b>${esc(l.name||'Unnamed')}</b> <span class="chip">DNP ×${l.tries}</span></div>${ph}</div>
@@ -705,7 +723,7 @@ async function autoGrade(id){
   const remarks=document.getElementById('rm-'+id).value.trim(),st=document.getElementById('st-'+id);
   if(!remarks){st.textContent='Add a remark first, in your usual style.';return}
   st.textContent='Grading…';
-  const r=await fetch(`/api/lead/${id}/edit`,{method:'POST',body:JSON.stringify({db:'live',note:remarks,batch:BATCH[id]||null,grade:true})}).then(r=>r.json());
+  const r=await fetch(`/api/lead/${id}/edit`,{method:'POST',body:JSON.stringify({db:'live',note:remarks,batch:BATCH[id]||null,grade:true})}).then(r=>r.json()).then(sheetErr);
   if(r.error||!r.graded){st.textContent=r.error||'That reads like another no-pickup. Use No pickup instead.';return}
   doneCard(id,`Saved: ${COLOUR[r.graded]||r.graded} · moved to ${STATE_COL[r.state]||r.state}`)}
 function doneCard(id,msg){
@@ -759,7 +777,7 @@ function drawToday(){
 async function save(id,verdict){
   const remarks=document.getElementById('rm-'+id).value;
   if(!remarks.trim()&&!['dnp','not_lead','registered'].includes(verdict)){document.getElementById('st-'+id).textContent='Add a remark first, in your usual style.';return}
-  const r=await fetch(`/api/lead/${id}/call`,{method:'POST',body:JSON.stringify({remarks,verdict,batch:BATCH[id]})}).then(r=>r.json());
+  const r=await fetch(`/api/lead/${id}/call`,{method:'POST',body:JSON.stringify({remarks,verdict,batch:BATCH[id]})}).then(r=>r.json()).then(sheetErr);
   if(r.error){document.getElementById('st-'+id).textContent=r.error;return}
   if(TODAY){TODAY.to_call=TODAY.to_call.filter(x=>x.id!==id);TODAY.follow_up=TODAY.follow_up.filter(x=>x.id!==id)}
   doneCard(id,`Saved: ${COLOUR[verdict]||verdict.replace('_',' ')}${r.state==='follow_up'?' · moved to Follow-up':''}${['closed','spam'].includes(r.state)?' · moved to Closed':''}${r.state==='dnp'?` · back on your DNP list ${backAt(r.back_at)}`:''}${r.state==='not_lead'?' · hidden, and Fetch will skip this number':''}`);

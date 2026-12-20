@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 from swarm import config, db
 from swarm.agents import triage
-from swarm import wa_desktop, meta_ads, ads_analysis, suggest, diagnose, chat, flywheel, programs
+from swarm import wa_desktop, meta_ads, ads_analysis, suggest, diagnose, chat, flywheel, programs, gsheet
 
 class _Dbs(dict):
     """"live" is the database of the program picked in the app (each program has its own); "replay" is the demo re-run."""
@@ -89,7 +89,7 @@ def board(which):
     for c in cols:
         if c["title"] == "Did not pick":
             c["leads"].sort(key=lambda l: l["inquiry_at"] or "")  # when they first messaged
-    return {"which": which, "clock": clock, "columns": cols, "recent": recent, "program": programs.active()["name"],
+    return {"which": which, "clock": clock, "columns": cols, "sheet": sheet_state() if which == "live" else None, "recent": recent, "program": programs.active()["name"],
             "replay_running": bool(REPLAY["proc"] and REPLAY["proc"].poll() is None),
             "metrics": {"leads": len(leads), "called": called, "purple": purple, "registered": reg,
                         "spend": round(spend), "cost_per_lead": round(spend / len(leads)) if leads else None,
@@ -237,6 +237,35 @@ def fetch_whatsapp():
     return {"added": added, "already_known": known, "named": named, "checked": len(found),
             "returning": returning, "elsewhere": elsewhere, "program": here["name"], "not_leads": skipped}
 
+def sheet_state():
+    """For a program kept in a Google Sheet: read the sheet back (at most once a minute) and say how it went."""
+    p = programs.active()
+    st = gsheet.pull_soon(p)
+    if st is None:
+        return None
+    return {"url": p["sheet"], "error": st["error"], "last": st["at"] and dt.datetime.fromtimestamp(st["at"]).strftime("%-I:%M%p").lower()}
+
+def sync_sheet():
+    """"Sync to Google Sheet": new WhatsApp chats -> leads (the usual Fetch), then the sheet's statuses and notes
+    come back (the sheet wins), then leads the sheet hasn't had yet are added as new rows. Existing rows aren't touched."""
+    p = programs.active()
+    if not p.get("sheet"):
+        return {"error": f"{p['name']} has no Google Sheet. Paste its link in Programs first."}
+    wa = fetch_whatsapp()
+    try:
+        out = gsheet.sync(programs.active())
+    except gsheet.SheetError as e:
+        return {"error": str(e), "fetch": wa}
+    return {**out, "fetch": wa, "program": p["name"]}
+
+def to_sheet(which, lid, out):
+    """A change made in the app goes to that lead's row in the program's Google Sheet, if it has one."""
+    if which == "live" and isinstance(out, dict) and out.get("changed") != [] and programs.active().get("sheet"):
+        err = gsheet.write_back(programs.active(), lid)
+        if err:
+            out["sheet_error"] = err
+    return out
+
 CARDS = {}
 
 def refresh_ad_cards(every=600):
@@ -278,7 +307,7 @@ def today():
         r["say"] = say_line(r, r["verdict"])
         asked = (r["inquiry_at"] or "")[:10]  # a follow-up can't be before they first messaged
         r["last_contact"] = max(suggest.last_day(r["call_remarks"], dt.date.today().year) or "", asked) or None
-    return {"to_call": to_call, "follow_up": follow, "now": db.now()[:16]}
+    return {"to_call": to_call, "follow_up": follow, "now": db.now()[:16], "sheet": sheet_state()}
 
 def say_line(r, kind):
     """One line of what to say, from the Call Planner's rules (no AI needed)."""
@@ -676,19 +705,23 @@ class H(BaseHTTPRequestHandler):
             return self.send(diagnose.start(DBS["live"], demo=bool(body.get("demo"))))
         if u.path == "/api/fetch":
             return self.send(fetch_whatsapp())
+        if u.path == "/api/sheet/sync":
+            return self.send(sync_sheet())
         m = re.fullmatch(r"/api/lead/(\d+)/call", u.path)
         if m:
             try:
-                return self.send(record_call(int(m.group(1)), body.get("remarks", ""), body["verdict"], body.get("batch"), self.who()))
+                lid = int(m.group(1))
+                return self.send(to_sheet("live", lid, record_call(lid, body.get("remarks", ""), body["verdict"], body.get("batch"), self.who())))
             except ValueError as e:
                 return self.send({"error": str(e)}, 400)
         m = re.fullmatch(r"/api/lead/(\d+)/(move|edit)", u.path)
         if m:
             which = body.get("db") if body.get("db") in DBS else "live"
             try:
+                lid = int(m.group(1))
                 if m.group(2) == "move":
-                    return self.send(move_lead(which, int(m.group(1)), body["column"], body.get("follow_on"), self.who()))
-                return self.send(edit_lead(which, int(m.group(1)), body, self.who()))
+                    return self.send(to_sheet(which, lid, move_lead(which, lid, body["column"], body.get("follow_on"), self.who())))
+                return self.send(to_sheet(which, lid, edit_lead(which, lid, body, self.who())))
             except (ValueError, KeyError) as e:
                 return self.send({"error": str(e)}, 400)
         if u.path == "/api/replay":
@@ -702,7 +735,8 @@ class H(BaseHTTPRequestHandler):
                 return self.send({"error": str(e)}, 400)
         m = re.fullmatch(r"/api/lead/(\d+)/override", u.path)
         if m:
-            return self.send(override(body.get("db", "live"), int(m.group(1)), body["verdict"], self.who()))
+            which = body.get("db", "live")
+            return self.send(to_sheet(which, int(m.group(1)), override(which, int(m.group(1)), body["verdict"], self.who())))
         self.send({"error": "not found"}, 404)
 
 if __name__ == "__main__":
