@@ -39,6 +39,29 @@ The **Fetch new leads** button reads the WhatsApp Business app for Mac (`swarm/w
 
 First time only: install WhatsApp Business from the Mac App Store and link it to the ad number. If macOS blocks the read, turn on Terminal under System Settings → Privacy & Security → Full Disk Access.
 
+## Programs kept in a Google Sheet
+
+A program can live in a Google Sheet instead of only in the app, so collaborators can work there (`swarm/gsheet.py`). Paste the sheet's link under **Programs** for that program. For that program the sheet is the source of truth:
+
+- **One-time export**: `python scripts/sheet_export.py "OMBW Dec 31 - Jan 3"` copies every lead the program already has in the app into the sheet (pressing **Sync to Google Sheet** the first time does the same).
+- **Sync to Google Sheet** (top right, only for programs with a sheet) reads new WhatsApp chats like Fetch, then adds numbers the sheet hasn't had yet as new rows at the bottom. It never changes a row that is already there. A row someone deleted is not added back.
+- **Sheet to app**: Status, Notes, Name, Batch and Follow-up on are read back from the sheet every minute while the app is open, and on Sync. The sheet always wins. A row typed into the sheet by hand becomes a lead in the app.
+- **App to sheet**: when someone logs a call, taps a colour or edits a card in the app, that lead's Status, Notes, Name, Batch and Follow-up on cells are updated in the sheet, so the sheet stays right.
+- Columns are found by their header (Phone, Name, Status, Notes, Batch, Follow-up on, First message, Ad, Asked on, Earlier program, Added by). An empty sheet gets these headers; you can reorder them and add your own columns. Status has a dropdown: To call, DNP, High Intent, Mid Intent, Next course high intent, Registered, Unqualified, Spam, Closed, Not a lead.
+
+### Google Sheet setup (once)
+
+1. Go to https://console.cloud.google.com, sign in, and create a project (any name, e.g. "lead app").
+2. **APIs & Services → Library**: search **Google Sheets API** and press **Enable**.
+3. **IAM & Admin → Service Accounts → Create service account**: any name, skip the optional roles, **Done**.
+4. Open the new service account, **Keys → Add key → Create new key → JSON**. A .json file downloads.
+5. Rename it `google-service-account.json` and move it into this folder, next to `settings.env`. It is in `.gitignore`, so it never goes to GitHub. (Somewhere else? Set `GOOGLE_SERVICE_ACCOUNT_FILE` in `settings.env`.)
+6. Open the .json file and copy the `client_email` value (it ends in `iam.gserviceaccount.com`). In the Google Sheet press **Share**, paste that email, choose **Editor**, untick "Notify", **Share**.
+7. `pip install -r requirements.txt` (adds `gspread`), then restart the app.
+8. In the app: **Programs** → the program → paste the sheet link into **Google Sheet link** → **Save**. Then run the one-time export above, or press **Sync to Google Sheet**.
+
+If Sync says it can't open the sheet, it's almost always step 6 (the sheet isn't shared with the service account email).
+
 ## Sharing the app with collaborators (Tailscale, free)
 
 The app stays on your Mac (it needs your WhatsApp and Claude Code). Tailscale gives the people you invite a
@@ -98,6 +121,7 @@ private link to it. Nobody else on the internet can reach it, and no domain is n
 - `swarm/db.py`: state machine, lead table, event log
 - `swarm/orchestrator.py`: who works on which lead, and when
 - `swarm/wa_desktop.py`: reads new inquiries from WhatsApp on the Mac
+- `swarm/gsheet.py`, `scripts/sheet_export.py`: Google Sheet sync for programs kept in a sheet
 - `swarm/agents/`: triage (dedupe), caller (Bolna or simulated), grader, follow-up
 - `scripts/import_sheet.py`: turns the call sheet's .xlsx export into `data/past_leads.json` (not committed)
 - `scripts/replay.py`, `scripts/eval_grader.py`, `scripts/load_past.py`

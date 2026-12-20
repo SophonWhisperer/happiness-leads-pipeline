@@ -19,7 +19,7 @@ _local = threading.local()
 # What every program can say about itself. Everything the app writes for a program (call lines, the Grader's
 # rules, ad suggestions, the chat) comes from these, never from text about one particular batch.
 FIELDS = {"name": "", "course": "Happiness Program", "campaigns": [], "leads_from": "", "ads_from": "", "starts_on": "", "ends_on": "",
-          "donation": None, "format": "online", "venue": "", "batches": [], "pitch": ""}
+          "donation": None, "format": "online", "venue": "", "batches": [], "pitch": "", "sheet": ""}
 
 # The two programs that existed when programs were added. Filled in under any field the saved file lacks.
 KNOWN = {
@@ -158,6 +158,11 @@ def save(body):
     for k in ("venue", "pitch", "course"):
         if k in body:
             p[k] = (body[k] or "").strip()[:400]
+    if "sheet" in body:  # Google Sheet link: this program's leads live there (swarm/gsheet.py)
+        v = (body["sheet"] or "").strip()[:400]
+        if v and not re.search(r"/spreadsheets/d/[\w-]+", v):
+            raise ValueError("Paste the whole Google Sheet link (it has /spreadsheets/d/ in it)")
+        p["sheet"] = v
     if body.get("format") in ("online", "offline"):
         p["format"] = body["format"]
     if "donation" in body:

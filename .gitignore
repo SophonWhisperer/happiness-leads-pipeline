@@ -16,3 +16,6 @@ data/not_leads.json
 data/last_run-*.json
 data/creative_drafts-*.json
 data/meta_campaigns_*.json
+# Google service account key for the Google Sheet sync
+google-service-account.json
+*service-account*.json
