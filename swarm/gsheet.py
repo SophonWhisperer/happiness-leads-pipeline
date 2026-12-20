@@ -1,12 +1,12 @@
 """Google Sheet sync for programs whose leads live in a Google Sheet (set "Google Sheet" on the program).
 
 For such a program the sheet is the source of truth, because collaborators work there:
-  * push_new()  adds leads the sheet hasn't had yet as new rows at the bottom. It never changes a row
+  * push_new()  adds leads the sheet hasn't had yet as new rows at the top (newest first, under the header). It never changes a row
                 that is already there, so nobody's notes or statuses get overwritten. The first run is the
                 one-time export of every lead already in the app; after that it only adds new WhatsApp leads.
   * write_back() when someone changes a lead in the app (logs a call, taps a colour, edits a card), that
                 lead's Status, Notes, Name, Batch and Follow-up on cells are updated, so the sheet stays the truth.
-  * pull()      reads Status, Notes, Name, Batch and Follow-up on back into the app. The sheet always wins.
+  * pull()      reads Status, Notes, Name, Volunteer owner, Batch and Follow-up on back into the app. The sheet always wins.
                 A row someone typed into the sheet by hand becomes a lead in the app too.
 
 Columns are found by their header, so collaborators can reorder them or add their own columns.
@@ -21,7 +21,8 @@ KEY_FILE = "google-service-account.json"
 
 # The sheet's columns, left to right, as written when the sheet is empty.
 PHONE, NAME, STATUS, NOTES, BATCH, NEXT = "Phone", "Name", "Status", "Notes", "Batch", "Follow-up on"
-HEADER = [PHONE, NAME, STATUS, NOTES, BATCH, NEXT, "First message", "Ad", "Asked on", "Earlier program", "Added by"]
+OWNER = "Volunteer owner"  # who is calling this lead: the app's claim ("I'm calling this")
+HEADER = [PHONE, NAME, OWNER, STATUS, NOTES, BATCH, NEXT, "First message", "Ad", "Asked on", "Earlier program", "Added by"]
 
 # Status words in the sheet (a dropdown on the Status column) and the app state each one means.
 # (state, verdict); verdict None keeps whatever the lead had.
@@ -123,6 +124,7 @@ ALSO = {
     NAME: ["full name", "lead name", "contact name", "whatsapp name", "participant", "participant name"],
     STATUS: ["colour", "color", "grade", "lead status", "call status", "intent"],
     NOTES: ["remarks", "call remarks", "comments", "comment", "note", "call notes"],
+    OWNER: ["volunteer", "owner", "volunteer name", "assigned to", "assigned", "caller", "called by", "claimed by", "collaborator"],
     BATCH: ["batch timing", "batch time", "timing", "preferred batch"],
     NEXT: ["follow up", "follow-up", "follow up date", "follow-up date", "next call", "next follow up", "call back on"],
     "First message": ["message", "inquiry", "enquiry", "query"],
@@ -189,7 +191,7 @@ def _row(lead, cols):
     out = [""] * (max(cols.values()) + 1)
     nxt = (lead["next_action_at"] or "")[:10] if lead["state"] == "follow_up" else ""
     vals = {PHONE: lead["phone"], NAME: lead["name"] or "", STATUS: status_of(lead), NOTES: lead["call_remarks"] or "",
-            BATCH: lead["batch"] or "", NEXT: nxt, "First message": lead["ad_message"] or "", "Ad": lead["ad_ref"] or "",
+            BATCH: lead["batch"] or "", NEXT: nxt, OWNER: lead.get("claimed_by") or "", "First message": lead["ad_message"] or "", "Ad": lead["ad_ref"] or "",
             "Asked on": (lead["inquiry_at"] or "")[:16].replace("T", " "), "Earlier program": lead["past"] or "",
             "Added by": "app " + dt.datetime.now().strftime("%b %d")}
     for k, v in vals.items():
@@ -215,10 +217,10 @@ def push_new(p, ws=None):
     cols = _layout(ws, rows)
     have = _sheet_phones(rows, cols)
     with db.conn(p["path"]) as c:
-        leads = [dict(r) for r in c.execute("select * from leads where in_sheet is null and state<>'not_lead' order by inquiry_at")]
+        leads = [dict(r) for r in c.execute("select * from leads where in_sheet is null and state<>'not_lead' order by inquiry_at desc")]
         new = [l for l in leads if db.norm_phone(l["phone"]) not in have]
-        if new:
-            ws.append_rows([_row(l, cols) for l in new], value_input_option="RAW", table_range="A1")
+        if new:  # newest leads on top, right under the header; rows already there just move down
+            ws.insert_rows([_row(l, cols) for l in new], row=2, value_input_option="RAW")
         stamp = db.now()
         c.executemany("update leads set in_sheet=? where id=?", [(stamp, l["id"]) for l in leads])
     return {"added": len(new), "already_there": len(leads) - len(new)}
@@ -256,10 +258,12 @@ def pull(p, ws=None):
 
 def _apply(p, l, r, cols, odd):
     sets = {}
-    for col, field in ((NAME, "name"), (NOTES, "call_remarks"), (BATCH, "batch")):
+    for col, field in ((NAME, "name"), (NOTES, "call_remarks"), (BATCH, "batch"), (OWNER, "claimed_by")):
         v = _cell(r, cols, col)
         if v and v != (l[field] or ""):
             sets[field] = v
+    if "claimed_by" in sets:
+        sets["claimed_at"] = db.now()
     if "name" in sets:
         sets["name_key"] = db.name_key(sets["name"])
     raw = _cell(r, cols, STATUS)
@@ -308,7 +312,7 @@ def _date(v):
     return None
 
 
-EDITABLE = (STATUS, NOTES, NAME, BATCH, NEXT)
+EDITABLE = (STATUS, NOTES, NAME, BATCH, NEXT, OWNER)
 
 
 def write_back(p, lead_id):
@@ -330,7 +334,7 @@ def write_back(p, lead_id):
             full = _row(l, cols)
             at = next((i for i, r in enumerate(rows[1:], start=2) if db.norm_phone(_cell(r, cols, PHONE)) == db.norm_phone(l["phone"])), None)
             if at is None:
-                ws.append_rows([full], value_input_option="RAW", table_range="A1")
+                ws.insert_rows([full], row=2, value_input_option="RAW")
             else:
                 ws.batch_update([{"range": _a1(at, cols[h.lower()]), "values": [[full[cols[h.lower()]]]]} for h in EDITABLE],
                                 value_input_option="RAW")
