@@ -117,6 +117,20 @@ class SheetSync(unittest.TestCase):
         self.ws.rows = [["Phone", "Name"], ["+91 98450 00002", "Asha"]]
         self.assertEqual(gsheet.push_new(self.p)["added"], 1)
 
+    def test_existing_headers_with_other_names_are_used(self):
+        self.ws.rows = [["S.No", "Contact Name", "Mobile Number", "Remarks", "Colour"]]
+        self.assertEqual(gsheet.pull(self.p)["changed"], 0)  # no error before the first export
+        self.assertEqual(gsheet.push_new(self.p)["added"], 2)
+        h = self.ws.rows[0]
+        self.assertEqual(h[:5], ["S.No", "Contact Name", "Mobile Number", "Remarks", "Colour"])
+        self.assertNotIn("Phone", h)
+        self.assertNotIn("Notes", h)
+        row = next(r for r in self.ws.rows[1:] if r[2] == "9845000002")
+        self.assertEqual((row[1], row[4]), ("Asha", "To call"))
+        row[4] = "High Intent"
+        gsheet.pull(self.p)
+        self.assertEqual(db.get(self.a)["verdict"], "purple")
+
     def test_sheet_wins_on_read_back(self):
         gsheet.push_new(self.p)
         row = self.ws.by_phone("9845000002")

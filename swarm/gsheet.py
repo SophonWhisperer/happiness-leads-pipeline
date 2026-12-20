@@ -116,18 +116,53 @@ def _open(p):
                          f"Is it shared as Editor with {email or 'the service account email'}?")
 
 
+# Other headers a sheet may already use for our columns (matched ignoring case, spaces and punctuation).
+ALSO = {
+    PHONE: ["phone number", "phone no", "ph no", "mobile", "mobile number", "mobile no", "whatsapp", "whatsapp number",
+            "whatsapp no", "number", "contact", "contact number", "contact no", "cell"],
+    NAME: ["full name", "lead name", "contact name", "whatsapp name", "participant", "participant name"],
+    STATUS: ["colour", "color", "grade", "lead status", "call status", "intent"],
+    NOTES: ["remarks", "call remarks", "comments", "comment", "note", "call notes"],
+    BATCH: ["batch timing", "batch time", "timing", "preferred batch"],
+    NEXT: ["follow up", "follow-up", "follow up date", "follow-up date", "next call", "next follow up", "call back on"],
+    "First message": ["message", "inquiry", "enquiry", "query"],
+    "Asked on": ["date", "inquiry date", "enquiry date", "lead date", "first message date", "asked at"],
+}
+
+
+def _key(h):
+    return re.sub(r"[^a-z0-9]", "", (h or "").lower())
+
+
+def _columns(head):
+    """{our column name, lower case: index} for a header row, matching our names first, then the usual alternatives."""
+    keys = [_key(h) for h in head]
+    cols, used = {}, set()
+    for name in HEADER:
+        for want in [name] + ALSO.get(name, []):
+            i = next((i for i, k in enumerate(keys) if k and k == _key(want) and i not in used), None)
+            if i is not None:
+                cols[name.lower()] = i
+                used.add(i)
+                break
+    return cols
+
+
 def _layout(ws, rows):
     """Header row -> {column name: index}. Writes the header on an empty sheet and adds any missing columns at the end."""
     head = [h.strip() for h in (rows[0] if rows else [])]
-    if not any(head):
-        head = []
-    low = [h.lower() for h in head]
-    missing = [h for h in HEADER if h.lower() not in low]
+    while head and not head[-1]:
+        head.pop()
+    cols = _columns(head)
+    missing = [h for h in HEADER if h.lower() not in cols]
     if missing:
+        start = len(head)
         head = head + missing
         ws.update(values=[head], range_name="A1")
-        _dropdown(ws, len(head), [h.lower() for h in head].index(STATUS.lower()))
-    return {h.lower(): i for i, h in enumerate(head) if h}
+        cols.update({h.lower(): start + i for i, h in enumerate(missing)})
+        if STATUS in missing:
+            _dropdown(ws, len(head), cols[STATUS.lower()])
+    return cols
 
 
 def _dropdown(ws, ncols, col):
@@ -197,9 +232,10 @@ def pull(p, ws=None):
     rows = ws.get_all_values()
     if not rows:
         return {"changed": 0, "added": 0, "unknown_status": []}
-    cols = {h.strip().lower(): i for i, h in enumerate(rows[0]) if h.strip()}
+    cols = _columns(rows[0])
     if PHONE.lower() not in cols:
-        raise SheetError("The sheet has no Phone column in its first row.")
+        return {"changed": 0, "added": 0, "unknown_status": [],
+                "note": "No Phone column in the sheet's first row yet, so nothing was read back."}
     changed, added, odd = 0, 0, []
     for r in rows[1:]:
         phone = db.norm_phone(_cell(r, cols, PHONE))
