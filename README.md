@@ -44,10 +44,10 @@ First time only: install WhatsApp Business from the Mac App Store and link it to
 A program can live in a Google Sheet instead of only in the app, so collaborators can work there (`swarm/gsheet.py`). Paste the sheet's link under **Programs** for that program. For that program the sheet is the source of truth:
 
 - **One-time export**: `python scripts/sheet_export.py "OMBW Dec 31 - Jan 3"` copies every lead the program already has in the app into the sheet (pressing **Sync to Google Sheet** the first time does the same).
-- **Sync to Google Sheet** (top right, only for programs with a sheet) reads new WhatsApp chats like Fetch, then adds numbers the sheet hasn't had yet as new rows at the bottom. It never changes a row that is already there. A row someone deleted is not added back.
-- **Sheet to app**: Status, Notes, Name, Batch and Follow-up on are read back from the sheet every minute while the app is open, and on Sync. The sheet always wins. A row typed into the sheet by hand becomes a lead in the app.
-- **App to sheet**: when someone logs a call, taps a colour or edits a card in the app, that lead's Status, Notes, Name, Batch and Follow-up on cells are updated in the sheet, so the sheet stays right.
-- Columns are found by their header (Phone, Name, Status, Notes, Batch, Follow-up on, First message, Ad, Asked on, Earlier program, Added by). An empty sheet gets these headers; you can reorder them and add your own columns. Status has a dropdown: To call, DNP, High Intent, Mid Intent, Next course high intent, Registered, Unqualified, Spam, Closed, Not a lead.
+- **Sync to Google Sheet** (top right, only for programs with a sheet) reads new WhatsApp chats like Fetch, then adds numbers the sheet hasn't had yet as new rows at the top, newest first, right under the header. It never changes a row that is already there. A row someone deleted is not added back.
+- **Sheet to app**: Status, Notes, Name, Volunteer owner, Batch and Follow-up on are read back from the sheet every minute while the app is open, and on Sync. The sheet always wins. A row typed into the sheet by hand becomes a lead in the app.
+- **App to sheet**: when someone logs a call, taps a colour or edits a card in the app, that lead's Status, Notes, Name, Volunteer owner, Batch and Follow-up on cells are updated in the sheet, so the sheet stays right.
+- Columns are found by their header (Phone, Name, Volunteer owner, Status, Notes, Batch, Follow-up on, First message, Ad, Asked on, Earlier program, Added by). An empty sheet gets these headers; you can reorder them and add your own columns. **Volunteer owner** is who is calling the lead: the same name as the app's "I'm calling this" claim, or pick a volunteer on the lead's card under All leads. Status has a dropdown: To call, DNP, High Intent, Mid Intent, Next course high intent, Registered, Unqualified, Spam, Closed, Not a lead.
 
 ### Google Sheet setup (once)
 

@@ -30,6 +30,9 @@ class FakeSheet:
     def append_rows(self, values, **k):
         self.rows += [list(v) for v in values]
 
+    def insert_rows(self, values, row=1, **k):
+        self.rows[row - 1:row - 1] = [list(v) for v in values]
+
     def batch_update(self, data, **k):
         for d in data:
             self.update(d["values"], d["range"])
@@ -62,7 +65,8 @@ class SheetSync(unittest.TestCase):
         d = Path(self.tmp.name)
         self.patches = [mock.patch.object(programs, "DATA", d), mock.patch.object(programs, "FILE", d / "programs.json"),
                         mock.patch.object(app, "meta_spend_until", lambda *a, **k: None),
-                        mock.patch.object(app, "_enqueue", lambda *a, **k: None)]
+                        mock.patch.object(app, "_enqueue", lambda *a, **k: None),
+                        mock.patch.object(app, "PEOPLE", d / "people.json")]
         for p in self.patches:
             p.start()
         self.p = programs.save({"name": "OMBW Dec 31 - Jan 3", "sheet": URL})
@@ -96,6 +100,7 @@ class SheetSync(unittest.TestCase):
         self.assertEqual(self.ws.by_phone("9845000002")[self.ws.col("Status")], "To call")
         self.assertEqual(gsheet.push_new(self.p)["added"], 0)
         self.assertEqual(len(self.ws.rows), 3)
+        self.assertEqual([r[0] for r in self.ws.rows[1:]], ["9845000003", "9845000002"])  # newest first
 
     def test_sync_adds_only_new_numbers_and_never_edits_rows(self):
         gsheet.push_new(self.p)
@@ -105,8 +110,9 @@ class SheetSync(unittest.TestCase):
         db.add_lead("Kiran", "98450 00004", "hi", inquiry_at="2026-12-19T09:00:00")
         r = gsheet.push_new(self.p)
         self.assertEqual(r["added"], 1)
-        self.assertEqual(self.ws.rows[:3], before[:3])
-        self.assertEqual(self.ws.rows[3][self.ws.col("Phone")], "9845000004")
+        self.assertEqual(self.ws.rows[1][self.ws.col("Phone")], "9845000004")  # newest on top
+        self.assertEqual(self.ws.rows[0], before[0])
+        self.assertEqual(self.ws.rows[2:], before[1:])  # existing rows untouched, just moved down
 
     def test_deleted_row_is_not_added_back(self):
         gsheet.push_new(self.p)
@@ -127,6 +133,7 @@ class SheetSync(unittest.TestCase):
         self.assertNotIn("Notes", h)
         row = next(r for r in self.ws.rows[1:] if r[2] == "9845000002")
         self.assertEqual((row[1], row[4]), ("Asha", "To call"))
+        self.assertIn("Volunteer owner", h)
         row[4] = "High Intent"
         gsheet.pull(self.p)
         self.assertEqual(db.get(self.a)["verdict"], "purple")
@@ -149,7 +156,9 @@ class SheetSync(unittest.TestCase):
 
     def test_row_typed_into_sheet_becomes_a_lead(self):
         gsheet.push_new(self.p)
-        self.ws.append_rows([["9845000009", "Neha", "Mid Intent"]])
+        row = [""] * len(self.ws.rows[0])
+        row[self.ws.col("Phone")], row[self.ws.col("Name")], row[self.ws.col("Status")] = "9845000009", "Neha", "Mid Intent"
+        self.ws.append_rows([row])
         r = gsheet.pull(self.p)
         self.assertEqual(r["added"], 1)
         with db.conn(self.p["path"]) as c:
@@ -176,6 +185,16 @@ class SheetSync(unittest.TestCase):
         self.assertEqual(self.ws.by_phone("9845000003"), other)
         gsheet.pull(self.p)  # reading back right after doesn't undo it
         self.assertEqual(db.get(self.a)["verdict"], "purple")
+
+    def test_volunteer_owner_goes_both_ways(self):
+        gsheet.push_new(self.p)
+        self.ws.by_phone("9845000002")[self.ws.col("Volunteer owner")] = "Meera"
+        gsheet.pull(self.p)
+        self.assertEqual(db.get(self.a)["claimed_by"], "Meera")
+        out = app.to_sheet("live", self.b, app.claim("live", self.b, "Aparna", to="Ravi K"))
+        self.assertEqual(out["claimed_by"], "Ravi K")
+        self.assertEqual(self.ws.by_phone("9845000003")[self.ws.col("Volunteer owner")], "Ravi K")
+        self.assertIn("Ravi K", app.people())
 
     def test_program_without_sheet_is_untouched(self):
         with programs.using("offline-dec-17-20"):

@@ -517,9 +517,14 @@ def bring_over(src_id, ids):
             added.append(lid)
     return {"added": len(added)}
 
-def claim(which, lid, who, release=False, force=False):
+def claim(which, lid, who, release=False, force=False, to=None):
     """Put a name on a lead before calling it, so nobody else calls the same person.
-    Taking a lead someone else holds needs force (the "Take over" button); anyone can release."""
+    Taking a lead someone else holds needs force (the "Take over" button); anyone can release.
+    `to` hands it to a named volunteer (the Volunteer owner picker on a card)."""
+    to = re.sub(r"\s+", " ", to or "").strip()[:40]
+    if to:
+        add_person(to)
+        who, force = to, True
     with db.conn(DBS[which]) as c:
         l = c.execute("select state, claimed_by from leads where id=?", (lid,)).fetchone()
         if not l:
@@ -730,7 +735,8 @@ class H(BaseHTTPRequestHandler):
         if m:
             which = body.get("db") if body.get("db") in DBS else "live"
             try:
-                return self.send(claim(which, int(m.group(1)), self.who(), bool(body.get("release")), bool(body.get("force"))))
+                lid = int(m.group(1))
+                return self.send(to_sheet(which, lid, claim(which, lid, self.who(), bool(body.get("release")), bool(body.get("force")), body.get("to"))))
             except ValueError as e:
                 return self.send({"error": str(e)}, 400)
         m = re.fullmatch(r"/api/lead/(\d+)/override", u.path)

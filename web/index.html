@@ -437,6 +437,12 @@ async function claimLead(id,o={}){
   if(TODAY){TODAY.to_call.forEach(set);TODAY.follow_up.forEach(set)}(DNPG||[]).forEach(g=>g.leads.forEach(set));renderToday()}
 function confirmTake(id){const b=document.querySelector(`#lead-${id} .claim, #sg-${id} .claim`);
   if(b&&!b.dataset.sure){b.dataset.sure=1;b.querySelector('button').textContent='Tap again to take over';return false}return true}
+// Volunteer owner on a card: hand the lead to any collaborator (same as their "I'm calling this" claim).
+async function setOwner(id){const n=document.getElementById('ed-owner').value.trim();
+  const r=await fetch(`/api/lead/${id}/claim`,{method:'POST',body:JSON.stringify({db:'live',...(n?{to:n}:{release:true})})}).then(r=>r.json()).then(sheetErr);
+  if(n&&!PEOPLE.includes(n))PEOPLE.push(n);
+  document.getElementById('own-out').textContent=r.error||(n?`${n} owns this lead now.`:'No owner now.');
+  if(VIEW==='today')loadToday();else load()}
 let DB='live', timer=null;
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 // Programs: each has its own leads database. Every /api call says which program this screen is on.
@@ -604,6 +610,7 @@ async function openLead(id,msg){
   el.innerHTML=`<div class="row" style="justify-content:space-between"><h3>${esc(l.name||'Unnamed')}</h3><button class="btn ghost" onclick="drawer.hidden=true">Close</button></div>
   <div>${l.phone.startsWith('lid:')?'Number hidden by WhatsApp':`<a class="phone" href="tel:+91${esc(l.phone)}">+91 ${esc(l.phone.replace(/(\d{5})(\d{5})/,'$1 $2'))}</a>`} · asked ${esc((l.inquiry_at||'').replace('T',' '))}</div>
   <div>${chip(vkey(l))} <span class="chip">${here}</span></div>
+  <div class="row"><label class="hint">Volunteer owner <input id="ed-owner" list="ed-people" value="${esc(l.claimed_by||'')}" placeholder="Nobody yet"></label><datalist id="ed-people">${(PEOPLE||[]).map(n=>`<option value="${esc(n)}">`).join('')}</datalist><button class="btn ghost" onclick="setOwner(${l.id})">Set owner</button><span class="out" id="own-out"></span></div>
   ${l.past?`<div class="past">${esc(l.past)}</div>`:''}
   ${l.ad_message?`<div><small class="hint">Their message</small><br>${esc(l.ad_message)}</div>`:''}
   <div><small class="hint">Notes, newest first</small>${l.call_remarks?`<ol class="notes">${l.call_remarks.split(/\s*-----\s*/).filter(x=>x.trim()).map(n=>`<li>${esc(n)}</li>`).join('')}</ol>`:'<div class="hint">No notes yet.</div>'}</div>
