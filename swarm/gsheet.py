@@ -12,12 +12,13 @@ For such a program the sheet is the source of truth, because collaborators work 
 Columns are found by their header, so collaborators can reorder them or add their own columns.
 Auth: a Google service account key (JSON) next to settings.env, shared as Editor on the sheet. See README.
 """
-import re, json, time, threading, datetime as dt
+import re, json, time, threading, contextlib, datetime as dt
 from pathlib import Path
 from . import config, db, programs
 
 ROOT = Path(__file__).resolve().parent.parent
 KEY_FILE = "google-service-account.json"
+TIMEOUT = 30  # seconds for any one call to Google
 
 # The sheet's columns, left to right, as written when the sheet is empty.
 PHONE, NAME, STATUS, NOTES, BATCH, NEXT = "Phone", "Name", "Status", "Notes", "Batch", "Follow-up on"
@@ -105,7 +106,9 @@ def _open(p):
     except ImportError:
         raise SheetError("Run: pip install -r requirements.txt (gspread is missing).")
     try:
-        sh = gspread.service_account(filename=str(f)).open_by_key(key)
+        gc = gspread.service_account(filename=str(f))
+        gc.set_timeout(TIMEOUT)  # without this a dropped connection waits forever and the Sync button never comes back
+        sh = gc.open_by_key(key)
         return sh.get_worksheet_by_id(gid) if gid is not None else sh.sheet1
     except Exception as e:
         email = ""
@@ -320,8 +323,8 @@ def write_back(p, lead_id):
     Adds the row if the sheet doesn't have the number. Returns an error text or None."""
     if not p.get("sheet"):
         return None
-    with _busy:  # a background read-back can't run halfway through this
-        try:
+    try:
+        with _held():  # a background read-back can't run halfway through this
             ws = _open(p)
             _init(p["path"])
             with db.conn(p["path"]) as c:
@@ -342,8 +345,8 @@ def write_back(p, lead_id):
                 c.execute("update leads set in_sheet=coalesce(in_sheet, ?) where id=?", (db.now(), lead_id))
             LAST.setdefault(p["id"], {"at": 0, "error": None, "result": None})["at"] = time.time()
             return None
-        except Exception as e:
-            return str(e)
+    except Exception as e:
+        return str(e)
 
 
 def _a1(row, col):
@@ -357,6 +360,17 @@ def _a1(row, col):
 # Reading back on every screen refresh, at most once a minute per program, in the background.
 LAST = {}
 _busy = threading.Lock()
+
+
+@contextlib.contextmanager
+def _held(wait=TIMEOUT * 3):
+    """The sheet lock, or a clear error instead of waiting forever behind a stuck read-back."""
+    if not _busy.acquire(timeout=wait):
+        raise SheetError("The app is still reading the Google Sheet from a minute ago. Try again in a minute.")
+    try:
+        yield
+    finally:
+        _busy.release()
 
 
 def pull_soon(p, every=60):
@@ -379,7 +393,7 @@ def pull_soon(p, every=60):
 
 def sync(p):
     """The "Sync to Google Sheet" button: sheet -> app first (the sheet wins), then new leads -> sheet."""
-    with _busy:
+    with _held():
         ws = _open(p)
         got = pull(p, ws)
         sent = push_new(p, ws)

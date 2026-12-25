@@ -461,7 +461,7 @@ function showSheet(st){const p=PROGS.find(x=>x.id===PROG)||{};const b=document.g
     (st&&st.error?` <b>Sheet problem:</b> ${esc(st.error)}`:st&&st.last?` <span class="hint">Last read ${esc(st.last)}.</span>`:'')}
 async function syncSheet(){
   const b=document.getElementById('sheetBtn'),o=document.getElementById('fetchOut');b.disabled=true;o.textContent='Reading WhatsApp and the Google Sheet…';
-  const r=await fetch('/api/sheet/sync',{method:'POST',body:'{}'}).then(r=>r.json()).catch(()=>({error:'The app is not running.'}));
+  const r=await fetch('/api/sheet/sync',{method:'POST',body:'{}',signal:AbortSignal.timeout(240000)}).then(r=>r.json()).catch(e=>({error:e&&e.name==='TimeoutError'?'Sync took over 4 minutes and was stopped. Try again; if it keeps happening, tell Claude.':'The app is not running.'}));
   b.disabled=false;
   if(r.error){o.textContent=r.error;return}
   const f=r.fetch||{},pu=r.pulled||{},ps=r.pushed||{};
