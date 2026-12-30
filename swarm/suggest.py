@@ -7,31 +7,33 @@ from . import db
 
 MAX_TRIES, MIN_DAYS = 3, 2          # 3 calls on at least 2 different days with no pickup -> unqualify
 NO_PICKUP = re.compile(r"\bdnp\b|\bsame (on|at)\b|unavailable|switch(ed)? ?off|not reachable|busy|disconnect|cut the call", re.I)
-DATE = re.compile(r"\b(Oct|Nov|Dec|Jan)\s+(\d{1,2})\b")
+DATE = re.compile(r"\b(Oct|Nov|Dec|Jan)\s+(\d{1,2})\b", re.I)
 TIME = re.compile(r"\b(\d{1,2}):(\d{2})\s*([ap]m)\b", re.I)
 MONTH = {"Oct": 10, "Nov": 11, "Dec": 12, "Jan": 1}
 
 STAMP = re.compile(r"\b(Oct|Nov|Dec|Jan)\s+(\d{1,2})\s+\d{1,2}:\d{2}\s*[ap]m", re.I)
 
-def last_day(remarks, year, today=None):
+def note_date(month, day, today):
+    """A date typed in a note ("Dec 30", "dec 30"), in the season around today: seen from January, "Dec" is last
+    year; seen from December, "Jan" is next year. None when there is no such day ("Dec 32")."""
+    n = MONTH[month.title()]
+    year = today.year + (1 if n == 1 and today.month >= 10 else -1 if n >= 10 and today.month < 10 else 0)
+    try:
+        return dt.date(year, n, int(day))
+    except ValueError:
+        return None
+
+def last_day(remarks, today=None):
     """When she last followed up: the latest call stamp in her notes ("Nov 28 3:45pm"; every saved call gets one).
     Plain dates are a fallback, and anything after today is a plan ("call on Jan 7"), not a call."""
     today = today or db.now_dt().date()
     def days(rx):
-        out = []
-        for m in rx.finditer(remarks or ""):
-            mon = m.group(1).title()
-            try:
-                d = dt.date(year + (1 if mon == "Jan" and today.month != 1 else 0), MONTH[mon], int(m.group(2)))
-            except ValueError:
-                continue
-            if d <= today:
-                out.append(d)
-        return out
+        ds = (note_date(m.group(1), m.group(2), today) for m in rx.finditer(remarks or ""))
+        return [d for d in ds if d and d <= today]
     found = days(STAMP) or days(DATE)
     return max(found).isoformat() if found else None
 
-def tries(remarks, year):
+def tries(remarks, today):
     """Calls with no pickup since she last spoke to them, read from the notes (newest entry first).
     Each time stamp inside a no-pickup note is one call; a time with no date belongs to the last date seen."""
     calls = []
@@ -43,7 +45,7 @@ def tries(remarks, year):
         day, found = None, []
         for m in re.finditer(r"%s|%s" % (DATE.pattern, TIME.pattern), entry, re.I):
             if m.group(1):
-                day = dt.date(year + (1 if m.group(1) == "Jan" else 0), MONTH[m.group(1)], int(m.group(2)))
+                day = note_date(m.group(1), m.group(2), today) or day
             elif day:
                 h = int(m.group(3)) % 12 + (12 if m.group(5).lower() == "pm" else 0)
                 found.append((day, h))
@@ -59,7 +61,7 @@ def dnp_suggestions(path=None, today=None):
             " from leads where state='dnp'")]
     unqualify, call_now, later = [], [], []
     for r in rows:
-        calls = tries(r["call_remarks"], today.year)
+        calls = tries(r["call_remarks"], today)
         n = max(len(calls), r["attempts"] or 0)
         days = sorted({d for d, _ in calls if d})
         last = days[-1] if days else None
