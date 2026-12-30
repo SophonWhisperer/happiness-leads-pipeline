@@ -80,10 +80,10 @@ def board(which):
     purple = sum(1 for l in leads if l["verdict"] == "purple" or l["state"] == "registered")
     reg = sum(1 for l in leads if l["state"] == "registered")
     called = sum(1 for l in leads if l["state"] not in ("new", "screened", "ready_to_call", "duplicate"))
-    yr = int(day[:4])
+    today = dt.date.fromisoformat(day)
     for l in leads:
         if l["state"] == "dnp":  # day of the first unanswered call, so the column can be sorted by it
-            ds = sorted(d for d, _ in suggest.tries(l["call_remarks"], yr) if d)
+            ds = sorted(d for d, _ in suggest.tries(l["call_remarks"], today) if d)
             l["dnp_day"] = ds[0].isoformat() if ds else (l["inquiry_at"] or "")[:10]
             l["dnp_last"] = ds[-1].isoformat() if ds else None
     for c in cols:
@@ -306,7 +306,7 @@ def today():
     for r in follow:
         r["say"] = say_line(r, r["verdict"])
         asked = (r["inquiry_at"] or "")[:10]  # a follow-up can't be before they first messaged
-        r["last_contact"] = max(suggest.last_day(r["call_remarks"], dt.date.today().year) or "", asked) or None
+        r["last_contact"] = max(suggest.last_day(r["call_remarks"]) or "", asked) or None
     return {"to_call": to_call, "follow_up": follow, "now": db.now()[:16], "sheet": sheet_state()}
 
 def say_line(r, kind):
